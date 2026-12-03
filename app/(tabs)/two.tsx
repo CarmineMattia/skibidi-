@@ -69,10 +69,12 @@ function formatItems(order: AdminOrder | OrderWithItems): string {
 
 function OrderCard({
   order,
+  isAdmin,
   onReorder,
   onTrack,
 }: {
   order: AdminOrder | OrderWithItems;
+  isAdmin: boolean;
   onReorder?: () => void;
   onTrack?: () => void;
 }) {
@@ -93,7 +95,7 @@ function OrderCard({
         </View>
         <View className={`px-2 py-1 rounded-full ${colors.bg}`}>
           <Text className={`text-[10px] font-bold ${colors.text}`}>
-            {STATUS_LABELS[status]}
+            {isAdmin && status === 'pending' ? 'Nuovo' : STATUS_LABELS[status]}
           </Text>
         </View>
       </View>
@@ -223,6 +225,7 @@ export default function OrdersPage() {
           <View className="bg-white border-x border-orange-100 px-4 pb-3">
             <OrderCard
               order={order}
+              isAdmin={isAdmin}
               onReorder={!isAdmin ? () => handleReorder(order.id) : undefined}
               onTrack={!isAdmin ? () => router.push({
                 pathname: '/order-tracking',

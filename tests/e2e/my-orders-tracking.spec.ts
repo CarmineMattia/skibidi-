@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { MOCK_USER_ID, mockLoggedInCustomer } from './fixtures/mockSession';
+import { MOCK_USER_ID, mockLoggedInAdmin, mockLoggedInCustomer } from './fixtures/mockSession';
 
 // "I miei ordini" -> "Traccia ordine" must open the tracking page of THAT order,
 // and /order-tracking without an order id must be a friendly empty state.
@@ -77,5 +77,13 @@ test.describe('my orders and tracking entry points', () => {
     await page.goto('/two');
     await expect(page.getByText('Impossibile caricare gli ordini.')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Riprova' })).toBeVisible();
+  });
+
+  test('logged-in admin: a pending order keeps the new-order badge', async ({ page }) => {
+    await mockLoggedInAdmin(page);
+    await page.goto('/two');
+    await expect(page.getByText('Storico ordini', { exact: true })).toBeVisible();
+    await expect(page.getByText('Nuovo', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Traccia Ordine #7' })).toHaveCount(0);
   });
 });
