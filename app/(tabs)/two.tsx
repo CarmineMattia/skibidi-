@@ -69,10 +69,12 @@ function formatItems(order: AdminOrder | OrderWithItems): string {
 
 function OrderCard({
   order,
+  isAdmin,
   onReorder,
   onTrack,
 }: {
   order: AdminOrder | OrderWithItems;
+  isAdmin: boolean;
   onReorder?: () => void;
   onTrack?: () => void;
 }) {
@@ -93,7 +95,7 @@ function OrderCard({
         </View>
         <View className={`px-2 py-1 rounded-full ${colors.bg}`}>
           <Text className={`text-[10px] font-bold ${colors.text}`}>
-            {STATUS_LABELS[status]}
+            {isAdmin && status === 'pending' ? 'Nuovo' : STATUS_LABELS[status]}
           </Text>
         </View>
       </View>
@@ -119,10 +121,12 @@ function OrderCard({
             {onTrack ? (
               <Pressable
                 onPress={onTrack}
+                accessibilityRole="button"
+                accessibilityLabel={`Traccia ${getOrderDisplayCode(order)}`}
                 className="h-9 px-3 rounded-lg bg-[#1f2937] items-center justify-center active:opacity-90 flex-row gap-1"
               >
                 <FontAwesome name="map-marker" size={12} color="white" />
-                <Text className="text-xs font-bold text-white">Track</Text>
+                <Text className="text-xs font-bold text-white">Traccia ordine</Text>
               </Pressable>
             ) : null}
           </View>
@@ -135,7 +139,7 @@ function OrderCard({
 export default function OrdersPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { isAuthenticated, profile, isAdmin } = useAuth();
+  const { isAuthenticated, isAdmin } = useAuth();
   const [filterIndex, setFilterIndex] = useState(0);
   const selectedFilter = ADMIN_FILTERS[filterIndex];
 
@@ -166,7 +170,7 @@ export default function OrdersPage() {
 
   const headerSubtitle = useMemo(() => {
     if (isAdmin) return 'Storico ordini del ristorante in ordine cronologico.';
-    return 'I tuoi ultimi ordini artigianali.';
+    return 'Controlla lo stato dei tuoi ordini recenti.';
   }, [isAdmin]);
 
   if (!isAuthenticated) {
@@ -179,9 +183,9 @@ export default function OrdersPage() {
         >
           <View className="px-4 gap-4">
             <View className="bg-white rounded-2xl border border-orange-100 p-5 gap-3">
-              <Text className="text-2xl font-black text-gray-900">Recent Orders</Text>
+              <Text className="text-2xl font-black text-gray-900">I miei ordini</Text>
               <Text className="text-sm text-gray-600">
-                Accedi per vedere i tuoi ordini, tracciare la consegna e riordinare in un tap.
+                Accedi per vedere gli ordini collegati al tuo account e controllarne lo stato.
               </Text>
               <Pressable
                 onPress={() => router.push('/login')}
@@ -221,8 +225,12 @@ export default function OrdersPage() {
           <View className="bg-white border-x border-orange-100 px-4 pb-3">
             <OrderCard
               order={order}
+              isAdmin={isAdmin}
               onReorder={!isAdmin ? () => handleReorder(order.id) : undefined}
-              onTrack={!isAdmin ? () => router.push('/order-tracking') : undefined}
+              onTrack={!isAdmin ? () => router.push({
+                pathname: '/order-tracking',
+                params: { orderId: order.id, orderType: order.order_type ?? undefined },
+              }) : undefined}
             />
           </View>
         )}
@@ -233,7 +241,7 @@ export default function OrdersPage() {
                 {isAdmin ? 'Admin' : 'Bentornato'}
               </Text>
               <Text className="text-2xl font-black text-gray-900">
-                {isAdmin ? 'Storico ordini' : profile?.full_name || 'Cliente Ambrosia'}
+                {isAdmin ? 'Storico ordini' : 'I miei ordini'}
               </Text>
               <Text className="text-gray-600 text-sm">{headerSubtitle}</Text>
             </View>
@@ -267,11 +275,6 @@ export default function OrdersPage() {
                 <Text className="text-lg font-extrabold text-gray-900">
                   {isAdmin ? `Ordini (${orders.length})` : 'Ordini recenti'}
                 </Text>
-                {!isAdmin && (
-                  <Pressable onPress={() => router.push('/order-tracking')}>
-                    <Text className="text-orange-700 text-xs font-bold">Tracking live →</Text>
-                  </Pressable>
-                )}
               </View>
             </View>
           </View>
@@ -280,6 +283,17 @@ export default function OrdersPage() {
           <View className="bg-white border-x border-orange-100 px-4 pb-3">
             {showSkeleton ? (
               <SkeletonList count={4} renderItem={() => <SkeletonOrderCard />} />
+            ) : activeQuery.isError ? (
+              <View className="py-8 items-center gap-2">
+                <Text className="font-bold text-gray-900">Impossibile caricare gli ordini.</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={activeQuery.isFetching}
+                  onPress={() => void activeQuery.refetch()}
+                >
+                  <Text className="text-orange-700 font-bold">{activeQuery.isFetching ? 'Caricamento…' : 'Riprova'}</Text>
+                </Pressable>
+              </View>
             ) : (
               <View className="py-8 items-center">
                 <FontAwesome name="inbox" size={32} color="#d1d5db" />
