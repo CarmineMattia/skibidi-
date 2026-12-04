@@ -3,7 +3,7 @@
  */
 
 import { supabase } from '@/lib/api/supabase';
-import { loyaltyUserError } from '@/lib/loyalty/errors';
+import { isLoyaltySchemaMissing, loyaltyUserError } from '@/lib/loyalty/errors';
 import { parseLoyaltySummary, type LoyaltySummary } from '@/lib/loyalty/points';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -18,7 +18,10 @@ export function useLoyaltySummary(enabled = true) {
     staleTime: 15_000,
     queryFn: async (): Promise<LoyaltySummary> => {
       const { data, error } = await supabase.rpc('loyalty_my_summary');
-      if (error) throw asError(error, 'Saldo punti non disponibile.');
+      if (error) {
+        if (isLoyaltySchemaMissing(error)) return parseLoyaltySummary({ enabled: false });
+        throw asError(error, 'Saldo punti non disponibile.');
+      }
       return parseLoyaltySummary(data);
     },
   });
@@ -31,7 +34,10 @@ export function useLoyaltyLedger(enabled = true) {
     staleTime: 15_000,
     queryFn: async () => {
       const { data, error } = await supabase.rpc('loyalty_my_ledger', { p_limit: 30 });
-      if (error) throw asError(error, 'Storico punti non disponibile.');
+      if (error) {
+        if (isLoyaltySchemaMissing(error)) return [];
+        throw asError(error, 'Storico punti non disponibile.');
+      }
       return data ?? [];
     },
   });

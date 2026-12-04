@@ -99,6 +99,8 @@ EXPO_PUBLIC_COMPANY_ID=00000000-0000-0000-0000-000000000001
 
 Fiscal keys and service-role keys are optional for UI development (`EXPO_PUBLIC_FISCAL_MOCK_MODE=true` by default).
 
+Per uno staging separato (altro progetto Supabase, dati finti, niente mail): [docs/STAGING.md](./docs/STAGING.md). Non puntare gli script di seed al progetto di produzione.
+
 ## Database migrations
 
 Migrations live in `supabase/migrations/`. Apply them in filename order on your Supabase project (SQL Editor or Supabase CLI).

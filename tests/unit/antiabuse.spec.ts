@@ -46,7 +46,11 @@ describe('antiabuso: flag Turnstile', () => {
     expect(getTurnstileSiteKey('')).toBeNull();
   });
   test('acceso con site key', () => {
-    expect(isTurnstileEnabled('0x4AAAAAAA')).toBe(true);
-    expect(getTurnstileSiteKey(' 0x4AAAAAAA ')).toBe('0x4AAAAAAA');
+    expect(isTurnstileEnabled('0x4AAAAAAA', false)).toBe(true);
+    expect(getTurnstileSiteKey(' 0x4AAAAAAA ', false)).toBe('0x4AAAAAAA');
+  });
+  test('spento su staging anche con site key', () => {
+    expect(isTurnstileEnabled('0x4AAAAAAA', true)).toBe(false);
+    expect(getTurnstileSiteKey('0x4AAAAAAA', true)).toBeNull();
   });
 });

@@ -5,6 +5,7 @@
  * (EXPO_PUBLIC_ENABLE_ADMIN_PASSWORD_LOGIN) ed è raggiungibile da /login?admin=1.
  */
 
+import { isStagingDeployment } from '@/lib/config/runtimeEnv';
 import { useHydratedSearchParams } from '@/lib/hooks/useHydrated';
 import { Button } from '@/components/ui/Button';
 import { BRAND, BRAND_LOGO } from '@/lib/data/brand';
@@ -33,13 +34,16 @@ function getOAuthErrorMessage(error: unknown): string {
 export default function LoginScreen() {
   const params = useHydratedSearchParams<{ admin?: string }>();
   const showAdminLogin = ADMIN_PASSWORD_LOGIN_ENABLED && params.admin === '1';
+  const showStagingLogin = isStagingDeployment();
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [stagingEmail, setStagingEmail] = useState('');
+  const [stagingPassword, setStagingPassword] = useState('');
 
-  const { signInWithOAuth, signInAdminWithPassword } = useAuth();
+  const { signInWithOAuth, signInAdminWithPassword, signInStagingWithPassword } = useAuth();
 
   // Errori di ritorno dal provider OAuth (es. accesso negato) arrivano nell'URL
   useEffect(() => {
@@ -71,6 +75,22 @@ export default function LoginScreen() {
       setErrorMessage(getOAuthErrorMessage(error));
     } finally {
       if (Platform.OS !== 'web') setIsLoading(false);
+    }
+  };
+
+  const handleStagingLogin = async () => {
+    setErrorMessage(null);
+    if (!stagingEmail.trim() || !stagingPassword) {
+      setErrorMessage('Inserisci email e password di prova');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      await signInStagingWithPassword(stagingEmail, stagingPassword);
+    } catch (error: any) {
+      setErrorMessage(error?.message || 'Accesso di prova non riuscito.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -150,6 +170,43 @@ export default function LoginScreen() {
             Il pagamento avviene in cassa al ritiro.
           </Text>
         </View>
+
+        {showStagingLogin && (
+          <View className="bg-amber-50 rounded-2xl p-6 border border-amber-300 mb-6">
+            <Text className="text-amber-950 font-semibold text-base mb-1">Accesso di prova · staging</Text>
+            <Text className="text-amber-900 text-xs mb-3">
+              Solo su questo ambiente. Non è il login dei clienti veri e non parte se il progetto è quello di produzione.
+            </Text>
+            <TextInput
+              className="bg-white border border-amber-300 rounded-lg px-4 py-3 text-foreground mb-3"
+              placeholder="Email di prova"
+              value={stagingEmail}
+              onChangeText={setStagingEmail}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              autoComplete="off"
+              editable={!isLoading}
+            />
+            <TextInput
+              className="bg-white border border-amber-300 rounded-lg px-4 py-3 text-foreground mb-3"
+              placeholder="Password di prova"
+              value={stagingPassword}
+              onChangeText={setStagingPassword}
+              secureTextEntry
+              autoComplete="off"
+              editable={!isLoading}
+              onSubmitEditing={handleStagingLogin}
+            />
+            <Button
+              title={isLoading ? 'Accesso in corso...' : 'Entra con l’account di prova'}
+              variant="default"
+              size="lg"
+              onPress={handleStagingLogin}
+              className="w-full"
+              disabled={isLoading}
+            />
+          </View>
+        )}
 
         {showAdminLogin && (
           <View className="bg-card rounded-2xl p-6 border border-border mb-6">

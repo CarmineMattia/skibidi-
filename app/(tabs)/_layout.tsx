@@ -108,7 +108,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="two"
         options={{
-          title: 'Orders',
+          title: 'Ordini',
           tabBarIcon: ({ color }) => <TabBarIcon name="list" color={color} size={tabIconSize} />,
           href: showOrders ? '/(tabs)/two' : null,
         }}

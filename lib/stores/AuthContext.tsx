@@ -4,6 +4,7 @@
  */
 
 import { supabase } from '@/lib/api/supabase';
+import { isStagingDeployment } from '@/lib/config/runtimeEnv';
 import type { UserRole } from '@/types';
 import type { Profile } from '@/types/database.types';
 import type { Session, User } from '@supabase/supabase-js';
@@ -69,6 +70,8 @@ interface AuthContextType {
   signInWithOAuth: (provider?: OAuthProviderId) => Promise<void>;
   /** Solo admin, dietro flag: vedi ADMIN_PASSWORD_LOGIN_ENABLED. */
   signInAdminWithPassword: (email: string, password: string) => Promise<void>;
+  /** Email+password solo se il build è staging e non punta alla produzione. */
+  signInStagingWithPassword: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 
   // Mode switching
@@ -304,6 +307,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   };
 
+  const signInStagingWithPassword = async (email: string, password: string) => {
+    if (!isStagingDeployment()) {
+      throw new Error('Accesso con password disponibile solo su staging.');
+    }
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (error) throw error;
+  };
+
   const signOut = async () => {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
@@ -351,6 +365,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     isCustomer: userRole === 'customer',
     signInWithOAuth,
     signInAdminWithPassword,
+    signInStagingWithPassword,
     signOut,
     enterKioskMode,
     exitKioskMode,

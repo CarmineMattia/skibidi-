@@ -38,8 +38,8 @@ CREATE INDEX IF NOT EXISTS idx_categories_active_order
 ON categories(active DESC, display_order ASC);
 
 -- ============================================
-# SECTION 3: Full Text Search (Future - for product search)
-# ============================================
+-- SECTION 3: Full Text Search (Future - for product search)
+-- ============================================
 
 -- Enable pg_trgm extension for fuzzy search
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
