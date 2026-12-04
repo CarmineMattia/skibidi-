@@ -1,0 +1,25 @@
+{
+  "name": "Pizzeria Ambrosia",
+  "short_name": "Ambrosia",
+  "description": "Pizza artigianale a Montecchio Emilia. Ordina e ritira.",
+  "lang": "it",
+  "start_url": "/menu",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f9ecdd",
+  "theme_color": "#8d171e",
+  "icons": [
+    {
+      "src": "/pwa-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

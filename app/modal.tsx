@@ -23,6 +23,7 @@ import {
   isOrderHoursError,
   listPickupSlots,
 } from '@/lib/checkout/adminHours';
+import { rememberAuthReturn } from '@/lib/auth/customerLogin';
 import { buildCapacityUnitsToken, sumCartPizzaCapacity } from '@/lib/utils/pizzaCapacity';
 import { loyaltyUserMessage } from '@/lib/loyalty/errors';
 import { canRequestPoints, clampPointsRequest, displayedCheckoutTotal, maxRedeemablePoints } from '@/lib/loyalty/points';
@@ -780,9 +781,11 @@ export default function CheckoutScreen() {
     }
   }, [isAuthenticated, profile]);
 
-  // Ordinare richiede un utente loggato: senza sessione si va al login
+  // Ordinare richiede un utente loggato: senza sessione si va al login.
+  // Il carrello resta; al ritorno da Google o dal magic link si riapre questo checkout.
   useEffect(() => {
     if (!isAuthLoading && !isAuthenticated) {
+      rememberAuthReturn('/modal');
       router.replace('/login');
     }
   }, [isAuthLoading, isAuthenticated, router]);

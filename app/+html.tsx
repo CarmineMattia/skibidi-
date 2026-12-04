@@ -58,6 +58,12 @@ export default function Root({ children }: { children: React.ReactNode }) {
         <title>{`${BRAND.name} | Pizza e consegna a Montecchio Emilia`}</title>
         <meta name="description" content={BRAND.description} />
         <meta name="theme-color" content="#8d171e" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="Pizzeria Ambrosia" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <link rel="manifest" href="/manifest.json" />
+        <link rel="apple-touch-icon" href="/pwa-icon-192.png" />
         <meta name="robots" content="index, follow" />
         <link rel="canonical" href={siteUrl} />
 

@@ -1,3 +1,4 @@
+import { InstallAmbrosiaButton } from '@/components/pwa/InstallAmbrosiaButton';
 import { PageTitle } from '@/components/ui/PageTitle';
 import { HomeOffersSection } from '@/components/features/home/HomeOffersSection';
 import { LandingHeader } from '@/components/features/landing/LandingHeader';
@@ -105,6 +106,8 @@ export function HomeScreen() {
           router.push(isAuthenticated ? '/(tabs)/account' : '/login')
         }
       />
+
+      <InstallAmbrosiaButton />
 
       <LandingHero
         isDesktop={isWide}

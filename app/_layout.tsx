@@ -17,6 +17,8 @@ import { TenantProvider } from '@/lib/stores/TenantContext';
 import { MenuPricingProvider } from '@/lib/stores/MenuPricingContext';
 import { OfflineQueueProvider, OfflineIndicator } from '@/lib/hooks/useOfflineQueue';
 import { OrderNotificationProvider } from '@/lib/stores/OrderNotificationContext';
+import { authReturnForSegment, consumeAuthReturn, rememberAuthReturn } from '@/lib/auth/customerLogin';
+import { bootAmbrosiaInstall } from '@/lib/pwa/installAmbrosia';
 import { consumeWhatsAppOrder } from '@/lib/utils/whatsappOrder';
 
 // Import global CSS for NativeWind
@@ -44,6 +46,10 @@ export default function RootLayout() {
   useEffect(() => {
     if (error) throw error;
   }, [error]);
+
+  useEffect(() => {
+    bootAmbrosiaInstall();
+  }, []);
 
   useEffect(() => {
     if (loaded) {
@@ -128,7 +134,8 @@ function RootLayoutNav() {
 /**
  * Authentication Guard
  * - Il menu resta navigabile senza login.
- * - Checkout/ordine richiedono un utente loggato (Google): altrimenti /login.
+ * - Checkout/ordine richiedono un utente loggato: altrimenti /login.
+ * - Al ritorno (Google o magic link) si riapre il checkout da cui si era partiti.
  * - Gli utenti già autenticati non restano sulla pagina di login.
  */
 const ORDER_ROUTES = new Set(['modal', 'one-screen-checkout']);
@@ -146,10 +153,19 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
       const whatsappOrder = consumeWhatsAppOrder();
       if (whatsappOrder) {
         router.replace({ pathname: '/ordine-whatsapp', params: { righe: whatsappOrder } });
+        return;
+      }
+      const next = consumeAuthReturn();
+      if (next === '/modal') {
+        router.replace('/modal');
+      } else if (next === '/one-screen-checkout') {
+        router.replace('/one-screen-checkout');
       } else {
         router.replace('/(tabs)/menu');
       }
     } else if (!isAuthenticated && first && ORDER_ROUTES.has(first)) {
+      const checkout = authReturnForSegment(first);
+      if (checkout) rememberAuthReturn(checkout);
       router.replace('/login');
     }
   }, [isAuthenticated, isLoading, segments, router]);
