@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GOOGLE_BUTTON_LABEL,
   MAGIC_LINK_BUTTON_LABEL,
+  MAGIC_LINK_SENT_COPY,
   authReturnForSegment,
   consumeAuthReturn,
   magicLinkSignInArgs,
   normalizeMagicLinkEmail,
+  peekAuthReturn,
   rememberAuthReturn,
   sanitizeAuthReturn,
   webAuthRedirectUrl,
@@ -36,6 +38,8 @@ describe('customer login redirect', () => {
   it('keeps Google and adds the email magic-link label', () => {
     expect(GOOGLE_BUTTON_LABEL).toBe('Continua con Google');
     expect(MAGIC_LINK_BUTTON_LABEL).toBe('Accedi via email');
+    expect(MAGIC_LINK_SENT_COPY).toContain('questo telefono');
+    expect(MAGIC_LINK_SENT_COPY.toLowerCase()).not.toContain('stesso browser');
   });
 
   it('builds the exact /login redirect on the current origin', () => {
@@ -60,6 +64,7 @@ describe('customer login redirect', () => {
   it('round-trips the checkout path in localStorage and drops an expired one', () => {
     installLocalStorage();
     rememberAuthReturn('/modal');
+    expect(peekAuthReturn()).toBe('/modal');
     expect(consumeAuthReturn()).toBe('/modal');
     expect(consumeAuthReturn()).toBeNull();
 

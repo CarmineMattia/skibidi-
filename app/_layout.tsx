@@ -3,7 +3,7 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native
 import { useFonts } from 'expo-font';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import 'react-native-reanimated';
 
@@ -17,7 +17,10 @@ import { TenantProvider } from '@/lib/stores/TenantContext';
 import { MenuPricingProvider } from '@/lib/stores/MenuPricingContext';
 import { OfflineQueueProvider, OfflineIndicator } from '@/lib/hooks/useOfflineQueue';
 import { OrderNotificationProvider } from '@/lib/stores/OrderNotificationContext';
-import { authReturnForSegment, consumeAuthReturn, rememberAuthReturn } from '@/lib/auth/customerLogin';
+import { isEmailLinkRedirect } from '@/lib/auth/authRedirect';
+import { claimCheckoutStash, type ClaimedCheckout } from '@/lib/auth/checkoutStash';
+import { authReturnForSegment, consumeAuthReturn, rememberAuthReturn, type CheckoutReturnPath } from '@/lib/auth/customerLogin';
+import { useCart } from '@/lib/stores/CartContext';
 import { bootAmbrosiaInstall } from '@/lib/pwa/installAmbrosia';
 import { consumeWhatsAppOrder } from '@/lib/utils/whatsappOrder';
 
@@ -135,40 +138,93 @@ function RootLayoutNav() {
  * Authentication Guard
  * - Il menu resta navigabile senza login.
  * - Checkout/ordine richiedono un utente loggato: altrimenti /login.
- * - Al ritorno (Google o magic link) si riapre il checkout da cui si era partiti.
+ * - Google, nello stesso browser, riapre il checkout salvato in locale.
+ * - Il magic link, anche in un altro browser, riprende il carrello tenuto
+ *   da parte per quell'email e riapre /modal o /one-screen-checkout.
  * - Gli utenti già autenticati non restano sulla pagina di login.
  */
 const ORDER_ROUTES = new Set(['modal', 'one-screen-checkout']);
 
+function replaceAfterLogin(
+  router: ReturnType<typeof useRouter>,
+  next: CheckoutReturnPath | null
+) {
+  if (next === '/modal') {
+    router.replace('/modal');
+  } else if (next === '/one-screen-checkout') {
+    router.replace('/one-screen-checkout');
+  } else {
+    router.replace('/(tabs)/menu');
+  }
+}
+
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
+  const { replaceCart } = useCart();
   const segments = useSegments();
   const router = useRouter();
+  const whatsappOnce = useRef<string | null | undefined>(undefined);
+  const claimOnce = useRef<Promise<ClaimedCheckout | null> | null>(null);
+  const chosen = useRef<CheckoutReturnPath | 'whatsapp' | null | undefined>(undefined);
 
   useEffect(() => {
     if (isLoading) return; // Wait for auth to initialize
 
     const first = segments[0] as string | undefined;
+    if (first !== 'login') {
+      chosen.current = undefined;
+      claimOnce.current = null;
+      whatsappOnce.current = undefined;
+    }
     if (isAuthenticated && first === 'login') {
-      const whatsappOrder = consumeWhatsAppOrder();
-      if (whatsappOrder) {
-        router.replace({ pathname: '/ordine-whatsapp', params: { righe: whatsappOrder } });
-        return;
-      }
-      const next = consumeAuthReturn();
-      if (next === '/modal') {
-        router.replace('/modal');
-      } else if (next === '/one-screen-checkout') {
-        router.replace('/one-screen-checkout');
-      } else {
-        router.replace('/(tabs)/menu');
-      }
-    } else if (!isAuthenticated && first && ORDER_ROUTES.has(first)) {
+      let cancelled = false;
+      const replay = (next: CheckoutReturnPath | 'whatsapp' | null) => {
+        if (next === 'whatsapp' && whatsappOnce.current) {
+          router.replace({ pathname: '/ordine-whatsapp', params: { righe: whatsappOnce.current } });
+          return;
+        }
+        replaceAfterLogin(router, next === 'whatsapp' ? null : next);
+      };
+      (async () => {
+        if (chosen.current !== undefined) {
+          replay(chosen.current);
+          return;
+        }
+        if (whatsappOnce.current === undefined) {
+          whatsappOnce.current = consumeWhatsAppOrder();
+        }
+        if (!claimOnce.current) {
+          claimOnce.current = isEmailLinkRedirect()
+            ? claimCheckoutStash().catch(() => null)
+            : Promise.resolve(null);
+        }
+        const claimed = await claimOnce.current;
+        if (cancelled || chosen.current !== undefined) {
+          if (chosen.current !== undefined) replay(chosen.current);
+          return;
+        }
+        const whatsappOrder = whatsappOnce.current;
+        if (claimed && !whatsappOrder) replaceCart(claimed.items);
+        if (whatsappOrder) {
+          chosen.current = 'whatsapp';
+          replay('whatsapp');
+          return;
+        }
+        const local = consumeAuthReturn();
+        const next = claimed?.returnPath ?? local;
+        chosen.current = next;
+        replaceAfterLogin(router, next);
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!isAuthenticated && first && ORDER_ROUTES.has(first)) {
       const checkout = authReturnForSegment(first);
       if (checkout) rememberAuthReturn(checkout);
       router.replace('/login');
     }
-  }, [isAuthenticated, isLoading, segments, router]);
+  }, [isAuthenticated, isLoading, segments, router, replaceCart]);
 
   return <>{children}</>;
 }

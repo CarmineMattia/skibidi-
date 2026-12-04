@@ -9,7 +9,7 @@
 import { useHydratedSearchParams } from '@/lib/hooks/useHydrated';
 import { Button } from '@/components/ui/Button';
 import { BRAND, BRAND_LOGO } from '@/lib/data/brand';
-import { MAGIC_LINK_BUTTON_LABEL } from '@/lib/auth/customerLogin';
+import { MAGIC_LINK_BUTTON_LABEL, MAGIC_LINK_SENT_COPY } from '@/lib/auth/customerLogin';
 import {
   ADMIN_PASSWORD_LOGIN_ENABLED,
   FACEBOOK_LOGIN_ENABLED,
@@ -37,6 +37,9 @@ function getMagicLinkErrorMessage(error: unknown): string {
   const msg = err?.message?.toLowerCase() ?? '';
   if (msg.includes('email valida') || msg.includes('ritorno non valido')) {
     return err?.message || 'Inserisci un’email valida.';
+  }
+  if (msg.includes('tenere da parte') || msg.includes('checkout_stash')) {
+    return 'Non siamo riusciti a tenere da parte il carrello. Riprova, oppure continua con Google.';
   }
   if (
     msg.includes('provider') ||
@@ -181,7 +184,7 @@ export default function LoginScreen() {
           {emailSent ? (
             <View className="bg-[#f3dabb] border border-[#e1a255]/60 p-3 rounded-lg">
               <Text className="text-sm font-semibold text-[#271d19]">
-                Controlla la posta su questo telefono. Apri il link in questo stesso browser: torni al carrello da cui sei partito.
+                {MAGIC_LINK_SENT_COPY}
               </Text>
             </View>
           ) : (

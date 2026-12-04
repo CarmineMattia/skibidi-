@@ -8,6 +8,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 import type { Database } from '@/types/database.types.generated';
+import { captureInitialAuthRedirect } from '@/lib/auth/authRedirect';
+
+// Il client toglie l'hash dei token in modo asincrono. Il tipo (magiclink o
+// signup) va letto prima, così il ritorno email si distingue da Google.
+captureInitialAuthRedirect();
 
 // TODO: Sostituire con le vostre credenziali Supabase
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || '';

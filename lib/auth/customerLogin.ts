@@ -9,10 +9,11 @@
  * (o EXPO_PUBLIC_AUTH_REDIRECT_URL). Supabase aggiunge da solo l'hash con
  * i token (flow implicito del client): non va messo in allowlist.
  *
- * Il carrello è già in localStorage (`ambrosia.cart.v1`) e non si cancella
- * al login. Il percorso di ritorno (`ambrosia.authReturn.v1`) è /modal
- * oppure /one-screen-checkout, così dopo Google o dopo il link sull'email
- * il cliente torna al checkout sullo stesso browser e sulla stessa origine.
+ * Il carrello di questo browser resta in localStorage (`ambrosia.cart.v1`).
+ * Google, nello stesso browser, torna al checkout salvato in
+ * `ambrosia.authReturn.v1` (/modal oppure /one-screen-checkout).
+ * Il magic link può aprirsi in un altro browser: il carrello per quel caso
+ * sta su checkout_auth_stash, non nell'URL.
  */
 
 import { readJsonStorage, removeStorageKey, writeJsonStorage } from '@/lib/utils/storage';
@@ -23,6 +24,8 @@ export const NATIVE_AUTH_REDIRECT =
 
 export const MAGIC_LINK_BUTTON_LABEL = 'Accedi via email';
 export const GOOGLE_BUTTON_LABEL = 'Continua con Google';
+export const MAGIC_LINK_SENT_COPY =
+  'Controlla la posta su questo telefono e apri il link. Ritrovi il carrello e torni al checkout da cui sei partito.';
 
 const AUTH_RETURN_KEY = 'ambrosia.authReturn.v1';
 const AUTH_RETURN_TTL_MS = 30 * 60 * 1000;
@@ -62,6 +65,12 @@ export function rememberAuthReturn(path: string): void {
     { path: safe, expiresAt: Date.now() + AUTH_RETURN_TTL_MS } satisfies StoredReturn,
     'local'
   );
+}
+
+export function peekAuthReturn(now = Date.now()): CheckoutReturnPath | null {
+  const pending = readJsonStorage<StoredReturn>(AUTH_RETURN_KEY, 'local');
+  if (!pending || !Number.isFinite(pending.expiresAt) || pending.expiresAt <= now) return null;
+  return sanitizeAuthReturn(pending.path);
 }
 
 export function consumeAuthReturn(now = Date.now()): CheckoutReturnPath | null {

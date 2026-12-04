@@ -4,6 +4,7 @@
  */
 
 import { supabase } from '@/lib/api/supabase';
+import { stashCheckoutBeforeMagicLink } from '@/lib/auth/checkoutStash';
 import { magicLinkSignInArgs, NATIVE_AUTH_REDIRECT, webAuthRedirectUrl } from '@/lib/auth/customerLogin';
 import type { UserRole } from '@/types';
 import type { Profile } from '@/types/database.types';
@@ -284,7 +285,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
   };
 
   const signInWithMagicLink = async (email: string) => {
-    const { error } = await supabase.auth.signInWithOtp(magicLinkSignInArgs(email, getOAuthRedirectUrl()));
+    const redirectTo = getOAuthRedirectUrl();
+    await stashCheckoutBeforeMagicLink(email);
+    const { error } = await supabase.auth.signInWithOtp(magicLinkSignInArgs(email, redirectTo));
     if (error) throw error;
   };
 

@@ -25,14 +25,43 @@ Già previsti per lo sviluppo locale, se il dev server è sulla porta 8081:
 
 Niente wildcard. Il deep link nativo resta `pizzeriaambrosia://login`.
 
-Il carrello non viene cancellato: è in `localStorage` con chiave `ambrosia.cart.v1`.
-Se il cliente era al checkout, `ambrosia.authReturn.v1` vale `/modal` (checkout
-standard, anche dal menu) oppure `/one-screen-checkout`. Dopo il ritorno su
-`/login` l’app riapre quel percorso. Il link dell’email va aperto nello stesso
-browser (stessa origine): un altro browser ha la sessione, se i token sono
-nell’hash, ma non il carrello di questo telefono. Un ordine WhatsApp già
+Il carrello di questo browser resta in `localStorage` (`ambrosia.cart.v1`) e
+non si cancella al login. Se il cliente era al checkout, `ambrosia.authReturn.v1`
+vale `/modal` (checkout standard, anche dal menu) oppure `/one-screen-checkout`.
+Google, nello stesso browser, riapre quel percorso. Il redirect resta
+esattamente `{origin}/login`: niente query string e niente carrello nell’hash,
+perché l’hash è dei token.
+
+Il link dell’email va aperto su questo telefono. L’app della posta spesso lo
+apre in un browser diverso da quello che ha chiesto il link: quel browser ha
+la sessione e non ha il `localStorage` del carrello. Prima di inviare il link,
+se il carrello non è vuoto, l’app chiama `stash_checkout_for_email` e scrive
+carrello e percorso su `public.checkout_auth_stash`, chiave l’email
+normalizzata, scadenza 30 minuti. Dopo la sessione, solo se l’arrivo è un
+magic link (`type=magiclink` o `type=signup`, letti prima che il client
+cancelli l’hash), l’app chiama `claim_checkout_stash`. La funzione usa l’email
+del JWT, non un’email passata dal client, cancella la riga e restituisce il
+carrello. Un altro account non lo riceve. Il ruolo `anon` non può leggere la
+tabella. La riga si consuma una volta. Se non c’è nulla da riprendere, resta
+il percorso in `localStorage` di quel browser. Un ordine WhatsApp già
 memorizzato (`ambrosia.whatsappOrderReturn.v1`) ha la precedenza e torna a
 `/ordine-whatsapp`.
+
+La migration `supabase/migrations/20261204161000_checkout_auth_stash.sql` è nel
+repo e non è stata applicata. Va eseguita a mano sul database di staging,
+prima della prova dal telefono, e non su produzione. Dopo l’esecuzione, sul
+SQL editor di staging: `NOTIFY pgrst, 'reload schema';`. Chiunque conosca
+l’email può sovrascrivere la riga ancora non consumata; non può leggerla. Il
+client del cliente riscrive la propria riga subito prima di inviare il link.
+
+Rollback, solo se quella migration è stata applicata:
+
+```sql
+DROP FUNCTION IF EXISTS public.claim_checkout_stash();
+DROP FUNCTION IF EXISTS public.stash_checkout_for_email(text, jsonb, text);
+DROP FUNCTION IF EXISTS public.checkout_stash_cart_ok(jsonb);
+DROP TABLE IF EXISTS public.checkout_auth_stash;
+```
 
 Questa PR non cambia le impostazioni Auth. Sul progetto di staging, perché il
 link parta, il provider Email va lasciato in grado di inviare il magic link e
