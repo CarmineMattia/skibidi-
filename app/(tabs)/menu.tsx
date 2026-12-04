@@ -48,7 +48,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useViewportWidth } from '@/lib/hooks/useHydrated';
+import { useHydrated, useViewportWidth } from '@/lib/hooks/useHydrated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function isDrinkCategoryName(categoryName: string): boolean {
@@ -165,6 +165,7 @@ function DrinkSpotlightWrap({
 }
 
 export default function MenuScreen() {
+  const menuHydrated = useHydrated();
   const width = useViewportWidth();
   const viewportWidth = width;
   const effectiveWidth = Math.min(width, viewportWidth);
@@ -474,7 +475,7 @@ export default function MenuScreen() {
   };
 
   // Initial loading state
-  if (categoriesLoading) {
+  if ((Platform.OS === 'web' && !menuHydrated) || categoriesLoading) {
     return (
       <View className="flex-1 bg-[#f9ecdd]" style={{ paddingTop: insets.top }}>
         <PageTitle page="menu" />

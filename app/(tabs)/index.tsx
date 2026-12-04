@@ -13,7 +13,7 @@ import { useOffers } from '@/lib/hooks/useOffers';
 import { COMBO_OFFERS_ENABLED } from '@/lib/data/offers';
 import { useAuth } from '@/lib/stores/AuthContext';
 import { useCart } from '@/lib/stores/CartContext';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -36,7 +36,7 @@ function addOfferToCart(offer: ResolvedComboOffer, addItem: ReturnType<typeof us
   return true;
 }
 
-export default function HomeScreen() {
+export function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
@@ -167,4 +167,8 @@ export default function HomeScreen() {
       </ScrollView>
     </>
   );
+}
+
+export default function IndexScreen() {
+  return Platform.OS === 'web' ? <Redirect href="/menu" /> : <HomeScreen />;
 }
