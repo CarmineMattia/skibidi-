@@ -20,6 +20,7 @@ import {
 } from '@/lib/utils/deliveryZone';
 import { formatOrderItemNotes } from '@/lib/utils/orderItemDetails';
 import { loyaltyUserMessage, LoyaltyUserError } from '@/lib/loyalty/errors';
+import { toOrderHoursError } from '@/lib/checkout/adminHours';
 import { resolveOrderTotals, type ResolvedOrderTotals, type ServerOrderResponse } from '@/lib/utils/serverOrderTotals';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
@@ -184,6 +185,9 @@ export function useCreateOrder() {
         company_id: companyId!,
         ...(pointsRequested > 0 ? { points_requested: pointsRequested } : {}),
       };
+      // Not an orders column. create_order_with_items reads it only when the
+      // notes have no [FULFILLMENT:…] token. The saved timetable is the admin's.
+      const orderPayload = fulfillmentAt ? { ...orderData, fulfillment_at: fulfillmentAt } : orderData;
 
       // One database transaction: kitchen never receives an empty order,
       // and reconnect retries reuse the same order instead of duplicating it.
@@ -209,10 +213,12 @@ export function useCreateOrder() {
       }
 
       const { data: persisted, error: orderError } = await supabase.rpc('create_order_with_items', {
-        p_order: orderData,
+        p_order: orderPayload,
         p_items: orderItems,
       });
       if (orderError || !persisted) {
+        const hoursError = toOrderHoursError(orderError);
+        if (hoursError) throw hoursError;
         const antiabuseMessage = getAntiabuseMessage(orderError?.message, lang);
         if (antiabuseMessage) throw new AntiabuseError(antiabuseMessage);
         const lineError = toOrderLineError(orderError, items, lang);

@@ -13,6 +13,16 @@ import { isAntiabuseError } from '@/lib/utils/antiabuse';
 import { isOrderLineError } from '@/lib/utils/orderLineErrors';
 import { PointsRequestToggle } from '@/components/features/loyalty/PointsRequestToggle';
 import { useCreateOrder } from '@/lib/hooks/useCreateOrder';
+import {
+  assessPickup,
+  customerHoursNotice,
+  formatPickupLabel,
+  fulfillmentNoteToken,
+  isOrderHoursError,
+  listPickupSlots,
+  pickupSchedulingBase,
+} from '@/lib/checkout/adminHours';
+import { useAppSettings } from '@/lib/stores/AppSettingsContext';
 import { useLoyaltySummary } from '@/lib/hooks/useLoyalty';
 import { loyaltyUserMessage } from '@/lib/loyalty/errors';
 import { canRequestPoints, clampPointsRequest, maxRedeemablePoints } from '@/lib/loyalty/points';
@@ -27,7 +37,7 @@ import {
 import { PAY_AT_TILL_LABEL_IT, PAY_AT_TILL_METHOD, PAY_AT_TILL_NOTE } from '@/lib/payments/payAtTill';
 import { getCartItemUnitPrice, useCart } from '@/lib/stores/CartContext';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -45,12 +55,42 @@ export default function OneScreenCheckout() {
   const { items, totalAmount, clearCart, removeProductLines } = useCart();
   const { profile, isAuthenticated } = useAuth();
   const createOrder = useCreateOrder();
+  const {
+    acceptingOrders,
+    ordersPausedUntil,
+    businessHours,
+    orderWindowMinutes,
+    disabledTimeSlots,
+    refreshOrderSettings,
+    language,
+  } = useAppSettings();
+  const refreshSettingsRef = useRef(refreshOrderSettings);
+  refreshSettingsRef.current = refreshOrderSettings;
+  const confirmLockRef = useRef(false);
   const loyalty = useLoyaltySummary(isAuthenticated && profile?.role === 'customer');
   const [pointsRequested, setPointsRequested] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const [orderType, setOrderType] = useState<OrderType>('take_away');
+  const [fulfillmentMode, setFulfillmentMode] = useState<'asap' | 'scheduled'>('asap');
+  const [selectedSlotIso, setSelectedSlotIso] = useState<string | null>(null);
+  const schedulingBase = useMemo(
+    () => pickupSchedulingBase(new Date(), orderWindowMinutes),
+    [orderWindowMinutes, businessHours, acceptingOrders, ordersPausedUntil]
+  );
+  const openSlots = useMemo(
+    () => listPickupSlots(schedulingBase, orderWindowMinutes, businessHours)
+      .filter((slot) => !disabledTimeSlots.includes(slot.key)),
+    [schedulingBase, orderWindowMinutes, businessHours, disabledTimeSlots]
+  );
+  const selectedIso = fulfillmentMode === 'scheduled' && selectedSlotIso
+    ? selectedSlotIso
+    : openSlots[0]?.iso ?? null;
+
+  useEffect(() => {
+    void refreshSettingsRef.current().catch(() => undefined);
+  }, []);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -87,19 +127,73 @@ export default function OneScreenCheckout() {
       return;
     }
 
-    if (!start()) return;
-    setSubmissionError(null);
+    if (confirmLockRef.current) return;
+    confirmLockRef.current = true;
+    const checkoutLanguage = language === 'en' ? 'en' : 'it';
     try {
+      let liveAccepting = acceptingOrders;
+      let livePausedUntil = ordersPausedUntil;
+      let liveHours = businessHours;
+      let liveDisabled = disabledTimeSlots;
+      let liveWindow = orderWindowMinutes;
+      try {
+        const live = await refreshOrderSettings();
+        liveAccepting = live.acceptingOrders;
+        livePausedUntil = live.ordersPausedUntil;
+        liveHours = live.businessHours;
+        liveDisabled = live.disabledTimeSlots;
+        liveWindow = live.orderWindowMinutes;
+      } catch {
+        setSubmissionError(checkoutLanguage === 'en'
+          ? 'Could not refresh the shop hours. Your cart is still here. Please try again.'
+          : 'Impossibile aggiornare gli orari del negozio. Il carrello è ancora qui. Riprova.');
+        return;
+      }
+      const liveBase = pickupSchedulingBase(new Date(), liveWindow);
+      const liveSlots = listPickupSlots(liveBase, liveWindow, liveHours)
+        .filter((slot) => !liveDisabled.includes(slot.key));
+      const slotStillOpen = selectedIso !== null && liveSlots.some((slot) => slot.iso === selectedIso);
+      const decision = assessPickup({
+        now: new Date(),
+        requested: selectedIso ? new Date(selectedIso) : new Date(),
+        acceptingOrders: liveAccepting,
+        ordersPausedUntil: livePausedUntil,
+        businessHours: liveHours,
+        disabledTimeSlots: liveDisabled,
+        language: checkoutLanguage,
+      });
+      if (!decision.ok || !slotStillOpen || !selectedIso) {
+        setSubmissionError(customerHoursNotice(
+          decision.ok
+            ? (checkoutLanguage === 'en'
+              ? 'That pickup time is no longer available.'
+              : 'Questo orario di ritiro non è più disponibile.')
+            : decision.message,
+          checkoutLanguage
+        ));
+        setSelectedSlotIso(null);
+        setFulfillmentMode('asap');
+        return;
+      }
+      const requestedIso = selectedIso;
+
+      if (!start()) return;
+      setSubmissionError(null);
+      const when = new Date(requestedIso);
+      const fulfillmentLabel = fulfillmentMode === 'asap'
+        ? `ASAP (${formatPickupLabel(when)})`
+        : formatPickupLabel(when);
       const result = await createOrder.mutateAsync({
         items,
-        // Stessa nota del checkout /modal: lo scontrino stampa "Pagamento alla cassa".
-        notes: PAY_AT_TILL_NOTE,
+        // Stessa nota del checkout /modal, più la fascia che il server ricontrolla.
+        notes: `${PAY_AT_TILL_NOTE} | Fulfillment: ${fulfillmentLabel} | ${fulfillmentNoteToken(requestedIso)}`,
         orderType,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         deliveryAddress:
           orderType === 'delivery' ? resolvedDeliveryAddress.trim() : undefined,
-        fulfillmentMode: 'asap',
+        fulfillmentMode,
+        fulfillmentAt: requestedIso,
         paymentMethod: PAY_AT_TILL_METHOD,
         turnstileToken,
         pointsRequested: showPoints && loyalty.data
@@ -115,10 +209,17 @@ export default function OneScreenCheckout() {
         )}&orderId=${encodeURIComponent(result.orderId)}`
       );
     } catch (error) {
+      const hoursMessage = isOrderHoursError(error) && error.keepCart ? error.message : null;
+      if (hoursMessage) {
+        setSubmissionError(customerHoursNotice(hoursMessage, checkoutLanguage));
+        setSelectedSlotIso(null);
+        setFulfillmentMode('asap');
+        try { await refreshOrderSettings(); } catch { /* il motivo del server resta visibile */ }
+      }
       await complete(false);
-      // Il token Turnstile è monouso: dopo un invio fallito ne serve uno nuovo.
       setTurnstileToken(null);
       setTurnstileResetKey((k) => k + 1);
+      if (hoursMessage) return;
       console.error('Order creation failed:', error);
       // Prodotto non più disponibile / opzioni non valide: tolto dal carrello.
       if (isOrderLineError(error) && error.removeFromCart && error.productId) {
@@ -131,6 +232,8 @@ export default function OneScreenCheckout() {
           ? error.message
           : 'Non abbiamo ricevuto la conferma del tuo ordine. Riprova. Se il problema continua, contatta la pizzeria.')
       );
+    } finally {
+      confirmLockRef.current = false;
     }
   }, [
     items,
@@ -149,6 +252,16 @@ export default function OneScreenCheckout() {
     router,
     start,
     complete,
+    acceptingOrders,
+    ordersPausedUntil,
+    businessHours,
+    orderWindowMinutes,
+    disabledTimeSlots,
+    refreshOrderSettings,
+    language,
+    selectedIso,
+    selectedSlotIso,
+    fulfillmentMode,
   ]);
 
   return (
@@ -210,6 +323,42 @@ export default function OneScreenCheckout() {
               </Pressable>
             ))}
           </View>
+        </View>
+
+        <View className="gap-2">
+          <Text className="font-semibold">Orario di ritiro</Text>
+          <Text className="text-xs text-muted-foreground">
+            Solo gli orari aperti in Admin. Se la pizzeria chiude o va in pausa, puoi sceglierne un altro: il carrello resta.
+          </Text>
+          {openSlots.length === 0 ? (
+            <Text className="text-sm font-semibold text-red-700">
+              Nessuna fascia aperta in questo momento.
+            </Text>
+          ) : (
+            <View className="flex-row flex-wrap gap-2">
+              {openSlots.slice(0, 8).map((slot) => {
+                const selected = selectedIso === slot.iso;
+                return (
+                  <Pressable
+                    key={slot.iso}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setFulfillmentMode(slot.iso === openSlots[0]?.iso ? 'asap' : 'scheduled');
+                      setSelectedSlotIso(slot.iso);
+                      setSubmissionError(null);
+                    }}
+                    className={`px-4 py-2 rounded-full border ${
+                      selected ? 'bg-primary border-primary' : 'bg-card border-border'
+                    }`}
+                  >
+                    <Text className={selected ? 'text-primary-foreground font-bold' : 'text-foreground'}>
+                      {slot.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
         </View>
 
         {/* Customer details */}
