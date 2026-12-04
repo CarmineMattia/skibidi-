@@ -5,7 +5,9 @@
  *   (DM 7/12/2016 e provv. RT). Finché l'emissione non passa dal Registratore
  *   Telematico viene stampato come copia di cortesia, con dicitura esplicita
  *   "non valido ai fini fiscali".
- * - Comanda cucina: ticket operativo senza prezzi unitari, font grandi.
+ * - Comanda cucina: ticket operativo senza prezzi, per rotolo termico ~80mm.
+ *   Nessun comando fiscale e nessun collegamento a un registratore telematico:
+ *   la stampa resta la finestra di stampa del sistema (browser in cassa).
  */
 
 import { BRAND, BRAND_LOGO } from '@/lib/data/brand';
@@ -42,6 +44,11 @@ export interface PrintOrderData {
   fiscalExternalId?: string | null;
   items: PrintOrderItem[];
 }
+
+/** Opzioni della comanda. `prova` marca il foglio come comanda di prova, non uno scontrino. */
+export type ComandaPrintOptions = {
+  prova?: boolean;
+};
 
 const VAT_RATE = 22; // Allineato a useCreateOrder/cartToFiscalItems
 
@@ -83,14 +90,50 @@ function formatEuro(value: number): string {
   return value.toFixed(2).replace('.', ',');
 }
 
-/** Estrae l'orario di consegna/ritiro dal token tecnico [FULFILLMENT:iso] */
-export function extractFulfillmentTime(notes?: string | null): string | null {
+const TICKET_TIME_ZONE = 'Europe/Rome';
+
+function fulfillmentDate(notes?: string | null): Date | null {
   if (!notes) return null;
   const match = notes.match(/\[FULFILLMENT:([^\]]+)\]/);
   if (!match) return null;
   const date = new Date(match[1]);
   if (Number.isNaN(date.getTime())) return null;
+  return date;
+}
+
+/** Estrae l'orario di consegna/ritiro dal token tecnico [FULFILLMENT:iso] */
+export function extractFulfillmentTime(notes?: string | null): string | null {
+  const date = fulfillmentDate(notes);
+  if (!date) return null;
   return date.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Orologio della comanda, sempre sull'ora della pizzeria (non sull'orologio del server). */
+export function formatTicketClock(date: Date): string | null {
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TICKET_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const hour = parts.find((part) => part.type === 'hour')?.value ?? '';
+  const minute = parts.find((part) => part.type === 'minute')?.value ?? '';
+  return `${hour}:${minute}`;
+}
+
+function formatTicketDate(date: Date): string | null {
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TICKET_TIME_ZONE,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(date);
+  const day = parts.find((part) => part.type === 'day')?.value ?? '';
+  const month = parts.find((part) => part.type === 'month')?.value ?? '';
+  const year = parts.find((part) => part.type === 'year')?.value ?? '';
+  return `${day}/${month}/${year}`;
 }
 
 /** Etichetta pagamento in stile documento commerciale */
@@ -269,51 +312,232 @@ export function buildDocumentoCommercialeHtml(order: PrintOrderData, logoSrc: st
 </html>`;
 }
 
-/** Comanda cucina: niente prezzi, font grandi, modifiche ed esigenze in evidenza. */
-export function buildComandaHtml(order: PrintOrderData, logoSrc: string | null): string {
+type ModKind = 'remove' | 'extra' | 'choice';
+
+/** Etichetta da cucina: SENZA / EXTRA restano sulla propria riga, il testo originale sta in data-mod. */
+function modificationLabel(modifier: string): { kind: ModKind; text: string } {
+  const trimmed = modifier.trim();
+  const removed = trimmed.match(/^no\s+(.+)$/i);
+  if (removed) return { kind: 'remove', text: `SENZA ${removed[1]}` };
+  const extra = trimmed.match(/^extra\s+(.+)$/i);
+  if (extra) return { kind: 'extra', text: `EXTRA ${extra[1]}` };
+  const plus = trimmed.match(/^\+\s*(.+)$/);
+  if (plus) return { kind: 'extra', text: `EXTRA ${plus[1]}` };
+  return { kind: 'choice', text: `» ${trimmed}` };
+}
+
+function ticketOrderCode(order: PrintOrderData): string {
+  // PrintOrderData porta displayCode; getOrderDisplayCode legge display_code (riga DB).
+  return getOrderDisplayCode({ id: order.id, display_code: order.displayCode ?? null });
+}
+
+function ticketQty(quantity: number): string {
+  if (!Number.isFinite(quantity)) return '?';
+  return String(quantity);
+}
+
+function ticketItemName(name: string): string {
+  const trimmed = name.trim();
+  return escapeHtml((trimmed || 'PRODOTTO').toUpperCase());
+}
+
+/**
+ * Righe modifica, una per riga. La nota cliente resta un blocco a parte:
+ * tutto ciò che segue "Nota:" non diventa una modifica.
+ */
+function comandaItemDetailsHtml(raw?: string | null): string {
+  const { modifiers, freeNote } = parseOrderItemNotes(raw);
+  const mods = modifiers
+    .filter((modifier) => modifier.trim())
+    .map((modifier) => {
+      const label = modificationLabel(modifier);
+      return `<div class="mod mod-${label.kind}" data-mod="${escapeHtml(modifier.trim())}">${escapeHtml(label.text)}</div>`;
+    })
+    .join('');
+  const note = freeNote
+    ? `<div class="item-note" data-note="${escapeHtml(freeNote)}"><span class="note-label">NOTA</span> ${escapeHtml(freeNote)}</div>`
+    : '';
+  if (mods || note) return `${mods}${note}`;
+
+  const fallback = (raw ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^\[P\]\s*/i.test(line))
+    .join(' ');
+  if (!fallback) return '';
+  return `<div class="item-note" data-note="${escapeHtml(fallback)}"><span class="note-label">NOTA</span> ${escapeHtml(fallback)}</div>`;
+}
+
+/**
+ * Comanda cucina per rotolo ~80mm. Niente prezzi, niente IVA, niente logo scontrino.
+ * `logoSrc` resta nel signature perché i chiamanti esistenti lo passano: non viene stampato.
+ */
+export function buildComandaHtml(
+  order: PrintOrderData,
+  logoSrc: string | null,
+  options?: ComandaPrintOptions,
+): string {
+  void logoSrc;
+  const prova = options?.prova === true;
   const createdAt = new Date(order.createdAt);
-  const timeLabel = createdAt.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-  const fulfillmentTime = extractFulfillmentTime(order.notes);
+  const timeLabel = formatTicketClock(createdAt);
+  const dateLabel = formatTicketDate(createdAt);
+  const readyAt = fulfillmentDate(order.notes);
+  const fulfillmentTime = readyAt ? formatTicketClock(readyAt) : null;
   const typeLabel = orderTypeLabel(order.orderType, order.tableNumber);
   const cleanedNotes = cleanOrderNotes(order.notes);
+  const orderCode = ticketOrderCode(order);
+  const title = prova ? 'Comanda di prova NON FISCALE' : 'Comanda cucina NON FISCALE';
 
   const itemsHtml = order.items
     .map((item) => {
-      const notesHtml = item.notes
-        ? `<div class="comanda-notes">${escapeHtml(formatItemNotesForPrint(item.notes))}</div>`
-        : '';
-      return `
-        <div class="comanda-item">
-          <div class="comanda-line bold">${item.quantity}x ${escapeHtml(item.name.toUpperCase())}</div>
-          ${notesHtml}
-        </div>
-      `;
+      const qty = ticketQty(item.quantity);
+      const details = comandaItemDetailsHtml(item.notes);
+      return `<div class="item">
+  <table class="item-head"><tr>
+    <td class="qty" data-qty="${escapeHtml(qty)}">${escapeHtml(qty)}×</td>
+    <td class="name">${ticketItemName(item.name)}</td>
+  </tr></table>
+  ${details}
+</div>`;
     })
     .join('');
 
+  const provaBanner = prova ? '<div class="prova">COMANDA DI PROVA</div>' : '';
+  const provaComment = prova
+    ? '<!-- Comanda di prova, NON fiscale. Non è uno scontrino. Anteprima di ciò che stampa il pulsante già presente in Cucina (icona stampante, Stampa comanda): si apre la finestra di stampa del browser, scegliere la CUSTOM KUBE II già collegata. Non modificare driver, impostazioni Windows della stampante, né cassa o gestionale. -->'
+    : '<!-- Comanda cucina NON fiscale. Nessun comando al registratore telematico. -->';
+
   return `<!DOCTYPE html>
 <html lang="it">
-<head><meta charset="utf-8" /><style>
-  ${RECEIPT_BASE_STYLE}
-  body { font-size: 13px; }
-  .comanda-item { margin: 6px 0; }
-  .comanda-line { font-size: 15px; }
-  .comanda-notes { font-size: 12px; padding-left: 12px; }
-  .badge { font-size: 16px; font-weight: bold; }
-</style></head>
-<body>
-  ${logoSrc ? `<img class="logo" src="${logoSrc}" alt="${escapeHtml(BRAND.name)}" />` : `<div class="center bold">${escapeHtml(BRAND.name.toUpperCase())}</div>`}
-  <div class="center bold">*** COMANDA CUCINA ***</div>
-  <div class="divider"></div>
-  <div class="row"><span class="bold">${escapeHtml(getOrderDisplayCode(order))}</span><span>ore ${timeLabel}</span></div>
-  ${typeLabel ? `<div class="center badge">${escapeHtml(typeLabel)}</div>` : ''}
-  ${fulfillmentTime ? `<div class="center bold">Per le ${fulfillmentTime}</div>` : ''}
-  <div class="divider"></div>
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(title)}</title>
+<style>
+  @page { size: 80mm 300mm; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    width: 80mm;
+    padding: 3mm;
+    font-family: Arial, Helvetica, "Liberation Sans", sans-serif;
+    color: #000;
+    background: #fff;
+  }
+  .shop { text-align: center; font-size: 9pt; font-weight: 700; letter-spacing: 0.4px; }
+  .banner {
+    text-align: center;
+    border: 0.7mm solid #000;
+    padding: 1.6mm 1mm 1.4mm;
+    margin: 1.4mm 0 2mm;
+  }
+  .prova { font-size: 14pt; font-weight: 900; letter-spacing: 0.6px; }
+  .banner-title { font-size: 13pt; font-weight: 900; letter-spacing: 0.3px; margin-top: 0.4mm; }
+  .banner-sub { font-size: 10.5pt; font-weight: 800; margin-top: 0.5mm; }
+  .order-no {
+    text-align: center;
+    font-size: 26pt;
+    font-weight: 900;
+    line-height: 1;
+    margin: 1mm 0 0;
+  }
+  .date { text-align: center; font-size: 10pt; font-weight: 700; margin-top: 1mm; }
+  .clock-label, .when-label {
+    text-align: center;
+    font-size: 8pt;
+    font-weight: 800;
+    letter-spacing: 1px;
+    margin-top: 1.6mm;
+  }
+  .time { text-align: center; font-size: 20pt; font-weight: 900; line-height: 1; }
+  .service { text-align: center; font-size: 14pt; font-weight: 900; margin-top: 1.4mm; }
+  .when { text-align: center; font-size: 18pt; font-weight: 900; line-height: 1; }
+  .item { border-top: 0.45mm dashed #000; padding: 1.8mm 0 1.2mm; }
+  table.item-head { width: 100%; border-collapse: collapse; }
+  td.qty {
+    width: 16mm;
+    font-size: 22pt;
+    font-weight: 900;
+    line-height: 0.95;
+    vertical-align: top;
+    padding: 0 1.5mm 0 0;
+  }
+  td.name {
+    font-size: 15pt;
+    font-weight: 800;
+    line-height: 1.15;
+    vertical-align: top;
+    padding-top: 1mm;
+  }
+  .mod {
+    font-size: 12.5pt;
+    font-weight: 800;
+    line-height: 1.25;
+    margin: 1.1mm 0 0 1mm;
+    padding: 0.3mm 0 0.3mm 2.4mm;
+    border-left: 0.9mm solid #000;
+    overflow-wrap: anywhere;
+  }
+  .mod-remove { border-left-width: 1.6mm; }
+  .item-note {
+    font-size: 12.5pt;
+    font-weight: 700;
+    line-height: 1.25;
+    margin: 1.4mm 0 0 1mm;
+    padding: 1mm 1.4mm;
+    border: 0.45mm dashed #000;
+    overflow-wrap: anywhere;
+  }
+  .note-label { font-weight: 900; letter-spacing: 0.4px; }
+  .order-notes { border-top: 0.45mm dashed #000; padding-top: 1.6mm; margin-top: 0.4mm; font-size: 12pt; font-weight: 700; overflow-wrap: anywhere; }
+  .who { margin-top: 1.4mm; font-size: 11pt; font-weight: 700; overflow-wrap: anywhere; }
+  .foot {
+    text-align: center;
+    font-size: 9.5pt;
+    font-weight: 900;
+    border-top: 0.7mm solid #000;
+    margin-top: 2.2mm;
+    padding-top: 1.4mm;
+  }
+  @media screen {
+    html { background: #e6e6e6; }
+    body { margin: 8mm auto; }
+  }
+</style>
+</head>
+<body data-ticket="comanda-cucina" data-prova="${prova ? 'true' : 'false'}">
+  ${provaComment}
+  <div class="shop">${escapeHtml(BRAND.name.toUpperCase())}</div>
+  <div class="banner">
+    ${provaBanner}
+    <div class="banner-title">COMANDA CUCINA</div>
+    <div class="banner-sub">NON FISCALE</div>
+    <div class="banner-sub">NON È UNO SCONTRINO</div>
+  </div>
+  <div class="order-no" data-order-code="${escapeHtml(orderCode)}">${escapeHtml(orderCode)}</div>
+  ${dateLabel ? `<div class="date">${escapeHtml(dateLabel)}</div>` : ''}
+  ${timeLabel ? `<div class="clock-label">ORA ORDINE</div><div class="time" data-time="${escapeHtml(timeLabel)}">${escapeHtml(timeLabel)}</div>` : ''}
+  ${typeLabel ? `<div class="service">${escapeHtml(typeLabel)}</div>` : ''}
+  ${fulfillmentTime ? `<div class="when-label">PER LE</div><div class="when" data-fulfillment="${escapeHtml(fulfillmentTime)}">${escapeHtml(fulfillmentTime)}</div>` : ''}
   ${itemsHtml}
-  <div class="divider"></div>
-  ${cleanedNotes ? `<div class="bold">NOTE: ${escapeHtml(cleanedNotes)}</div>` : ''}
-  ${order.customerName ? `<div>Cliente: ${escapeHtml(order.customerName)}${order.customerPhone ? ` (${escapeHtml(order.customerPhone)})` : ''}</div>` : ''}
-  ${order.orderType === 'delivery' && order.deliveryAddress ? `<div>Consegna: ${escapeHtml(order.deliveryAddress)}</div>` : ''}
+  ${cleanedNotes ? `<div class="order-notes" data-order-note="${escapeHtml(cleanedNotes)}"><div class="note-label">NOTE ORDINE</div><div>${escapeHtml(cleanedNotes)}</div></div>` : ''}
+  ${order.customerName ? `<div class="who">Cliente: ${escapeHtml(order.customerName)}${order.customerPhone ? ` · ${escapeHtml(order.customerPhone)}` : ''}</div>` : ''}
+  ${order.orderType === 'delivery' && order.deliveryAddress ? `<div class="who">Consegna: ${escapeHtml(order.deliveryAddress)}</div>` : ''}
+  <div class="foot">
+    ${prova ? '<div>COMANDA DI PROVA</div>' : ''}
+    <div>NON FISCALE</div>
+    <div>NON È UNO SCONTRINO</div>
+  </div>
+  <script>
+    (function () {
+      var heightPx = document.body ? document.body.scrollHeight : 0;
+      var heightMm = Math.max(40, Math.ceil(heightPx * 25.4 / 96) + 6);
+      var style = document.createElement('style');
+      style.setAttribute('data-ticket-page', '1');
+      style.textContent = '@page { size: 80mm ' + heightMm + 'mm; margin: 0; }';
+      document.head.appendChild(style);
+    })();
+  </script>
 </body>
 </html>`;
 }
@@ -322,14 +546,92 @@ async function printHtml(html: string): Promise<void> {
   await Print.printAsync({ html });
 }
 
+/**
+ * Su web, expo-print chiama window.print() e ignora l'HTML: il pulsante
+ * stamperebbe la pagina della cucina, non il ticket. La comanda va in un iframe
+ * e si apre la stessa finestra di stampa del browser. Nessun driver, nessun URL
+ * di stampante, nessun comando fiscale. Su native resta Print.printAsync({ html }).
+ * Il pre-conto non passa di qui.
+ */
+async function printTicketHtml(html: string): Promise<void> {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    await printHtmlDocument(html);
+    return;
+  }
+  await printHtml(html);
+}
+
+/** Larghezza 80mm e altezza del contenuto, così il dialogo di stampa non parte da un A4. */
+function applyTicketPageSize(frameDocument: Document): void {
+  const head = frameDocument.head;
+  const body = frameDocument.body;
+  if (!head || !body) return;
+  const heightPx = body.scrollHeight;
+  if (heightPx < 20) return;
+  const heightMm = Math.max(40, Math.ceil((heightPx * 25.4) / 96) + 6);
+  const style = frameDocument.createElement('style');
+  style.setAttribute('data-ticket-page', '1');
+  style.textContent = `@page { size: 80mm ${heightMm}mm; margin: 0; }`;
+  head.appendChild(style);
+}
+
+function printHtmlDocument(html: string): Promise<void> {
+  if (!document.body) {
+    return Promise.reject(new Error('Stampa non disponibile in questo browser'));
+  }
+
+  document.querySelectorAll('iframe[data-skibidi-print]').forEach((node) => node.remove());
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('data-skibidi-print', 'ticket');
+  iframe.setAttribute('title', 'Stampa');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.position = 'fixed';
+  iframe.style.left = '-10000px';
+  iframe.style.top = '0';
+  iframe.style.width = '80mm';
+  iframe.style.height = '100%';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const frameWindow = iframe.contentWindow;
+  if (!frameWindow) {
+    iframe.remove();
+    return Promise.reject(new Error('Stampa non disponibile in questo browser'));
+  }
+
+  const frameDocument = frameWindow.document;
+  frameDocument.open();
+  frameDocument.write(html);
+  frameDocument.close();
+  applyTicketPageSize(frameDocument);
+
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => iframe.remove(), 120_000);
+    const remove = () => {
+      clearTimeout(timeout);
+      frameWindow.removeEventListener('afterprint', remove);
+      iframe.remove();
+    };
+    frameWindow.addEventListener('afterprint', remove);
+    try {
+      frameWindow.focus();
+      frameWindow.print();
+      resolve();
+    } catch (error) {
+      remove();
+      reject(error instanceof Error ? error : new Error('Stampa non riuscita'));
+    }
+  });
+}
+
 /** Stampa il documento commerciale (copia di cortesia) di un ordine. */
 export async function printDocumentoCommerciale(order: PrintOrderData): Promise<void> {
   const logoSrc = await getLogoSrc();
   await printHtml(buildDocumentoCommercialeHtml(order, logoSrc));
 }
 
-/** Stampa la comanda cucina di un ordine. */
-export async function printComanda(order: PrintOrderData): Promise<void> {
-  const logoSrc = await getLogoSrc();
-  await printHtml(buildComandaHtml(order, logoSrc));
+/** Stampa la comanda cucina di un ordine. È il pulsante «Stampa comanda» in cucina. */
+export async function printComanda(order: PrintOrderData, options?: ComandaPrintOptions): Promise<void> {
+  await printTicketHtml(buildComandaHtml(order, null, options));
 }

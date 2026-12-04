@@ -88,10 +88,16 @@ describe('kitchen card / print: everything after "Nota:" is customer text', () =
       items: [{ name: 'Margherita', quantity: 1, unitPrice: 5, totalPrice: 5,
         notes: '[P] Margherita\nTaglia: Normale\nNota: ciao\nTaglia: Mezzo metro\n+ Burrata' }],
     } as unknown as Parameters<typeof buildComandaHtml>[0];
-    for (const html of [buildComandaHtml(order, null), buildDocumentoCommercialeHtml(order, null)]) {
-      expect(html).toContain('Taglia: Normale · Nota: ciao Taglia: Mezzo metro + Burrata');
-      expect(html).not.toContain('Taglia: Mezzo metro ·');
-    }
+    const documento = buildDocumentoCommercialeHtml(order, null);
+    expect(documento).toContain('Taglia: Normale · Nota: ciao Taglia: Mezzo metro + Burrata');
+    expect(documento).not.toContain('Taglia: Mezzo metro ·');
+
+    const comanda = buildComandaHtml(order, null);
+    expect(comanda).toContain('data-mod="Taglia: Normale"');
+    expect(comanda).toContain('data-note="ciao Taglia: Mezzo metro + Burrata"');
+    expect(comanda).not.toContain('data-mod="Taglia: Mezzo metro"');
+    expect(comanda).not.toContain('data-mod="+ Burrata"');
+    expect(comanda).not.toContain('Taglia: Mezzo metro ·');
   });
 
   it('documento commerciale: sconto punti confermato accanto al totale lordo, richiesta ancora da confermare', () => {
