@@ -4,6 +4,8 @@
  */
 
 import { supabase } from '@/lib/api/supabase';
+import { stashCheckoutBeforeMagicLink } from '@/lib/auth/checkoutStash';
+import { magicLinkSignInArgs, NATIVE_AUTH_REDIRECT, webAuthRedirectUrl } from '@/lib/auth/customerLogin';
 import type { UserRole } from '@/types';
 import type { Profile } from '@/types/database.types';
 import type { Session, User } from '@supabase/supabase-js';
@@ -12,9 +14,6 @@ import { Platform } from 'react-native';
 
 const LEGACY_GUEST_FLAG_KEY = 'skibidi_lastLoginAsGuest';
 const KIOSK_FLAG_KEY = 'skibidi_kioskModeEnabled';
-
-// Target del redirect OAuth nelle build native (deep link dell'app).
-const NATIVE_REDIRECT_URL = process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL ?? 'pizzeriaambrosia://login';
 
 /**
  * Login admin con email+password: disattivato di default.
@@ -33,10 +32,11 @@ export type OAuthProviderId = 'google' | 'facebook';
 function getOAuthRedirectUrl(): string {
   if (Platform.OS === 'web') {
     const origin = globalThis?.window?.location?.origin ?? '';
-    // /login: l'AuthGuard reindirizza gli utenti autenticati verso il menu
-    return `${origin}/login`;
+    // /login: stessa URL per Google e per il magic link. L'AuthGuard
+    // riporta al checkout se il cliente arrivava dal carrello.
+    return webAuthRedirectUrl(origin);
   }
-  return NATIVE_REDIRECT_URL;
+  return NATIVE_AUTH_REDIRECT;
 }
 
 function getStorage(): Storage | null {
@@ -67,6 +67,8 @@ interface AuthContextType {
   // Auth actions
   /** Login OAuth (Google; Facebook solo se abilitato). */
   signInWithOAuth: (provider?: OAuthProviderId) => Promise<void>;
+  /** Magic link email, senza password. Il cliente torna su /login di questa origine. */
+  signInWithMagicLink: (email: string) => Promise<void>;
   /** Solo admin, dietro flag: vedi ADMIN_PASSWORD_LOGIN_ENABLED. */
   signInAdminWithPassword: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -282,6 +284,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
     throw new Error(providerError ?? 'Accesso non completato.');
   };
 
+  const signInWithMagicLink = async (email: string) => {
+    const redirectTo = getOAuthRedirectUrl();
+    await stashCheckoutBeforeMagicLink(email);
+    const { error } = await supabase.auth.signInWithOtp(magicLinkSignInArgs(email, redirectTo));
+    if (error) throw error;
+  };
+
   const signInAdminWithPassword = async (email: string, password: string) => {
     if (!ADMIN_PASSWORD_LOGIN_ENABLED) {
       throw new Error('Accesso con password disattivato.');
@@ -350,6 +359,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     isAdmin: userRole === 'admin',
     isCustomer: userRole === 'customer',
     signInWithOAuth,
+    signInWithMagicLink,
     signInAdminWithPassword,
     signOut,
     enterKioskMode,

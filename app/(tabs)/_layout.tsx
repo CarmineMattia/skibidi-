@@ -43,7 +43,7 @@ export default function TabLayout() {
   // Role-based tab visibility
   // Non loggato / Cliente: Home + Menu + Accedi|Profilo
   // Admin: Home + Dashboard + Menu + Kitchen + Orders + Account
-  const showHome = true;
+  const isWeb = Platform.OS === 'web';
   const showAdminDashboard = userRole === 'admin';
   const showKitchen = userRole === 'admin';
   const showOrders = userRole === 'admin' || userRole === 'customer';
@@ -57,7 +57,7 @@ export default function TabLayout() {
         // navigating to a regular tab mounts a fresh bar instead of leaving a stuck
         // `display: none` that React Native Web does not reliably reset.
         const focused = props.state.routes[props.state.index];
-        if (isWebDesktop && focused.name === 'index') return null;
+        if (isWebDesktop && focused.name === 'pizzeria') return null;
         return <BottomTabBar {...props} />;
       }}
       screenOptions={{
@@ -77,7 +77,15 @@ export default function TabLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color }) => <TabBarIcon name="home" color={color} size={tabIconSize} />,
-          href: showHome ? '/(tabs)' : null,
+          href: isWeb ? null : '/(tabs)',
+        }}
+      />
+      <Tabs.Screen
+        name="pizzeria"
+        options={{
+          title: 'Pizzeria',
+          tabBarIcon: ({ color }) => <TabBarIcon name="home" color={color} size={tabIconSize} />,
+          href: isWeb ? '/pizzeria' : null,
         }}
       />
       <Tabs.Screen
@@ -108,7 +116,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="two"
         options={{
-          title: 'Orders',
+          title: 'Ordini',
           tabBarIcon: ({ color }) => <TabBarIcon name="list" color={color} size={tabIconSize} />,
           href: showOrders ? '/(tabs)/two' : null,
         }}

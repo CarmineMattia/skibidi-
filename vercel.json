@@ -4,6 +4,7 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
+  "redirects": [{ "source": "/", "destination": "/menu", "permanent": false }],
   "headers": [
     {
       "source": "/(.*)",

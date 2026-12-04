@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { LoyaltyUserError, loyaltyUserMessage } from '../../lib/loyalty/errors';
+import { isLoyaltySchemaMissing, LoyaltyUserError, loyaltyUserMessage } from '../../lib/loyalty/errors';
 import * as loyalty from '../../lib/loyalty/points';
 
 describe('Skibidi Coin fase 1', () => {
@@ -165,5 +165,15 @@ describe('Skibidi Coin fase 1', () => {
     expect(loyaltyUserMessage({ message: 'connection reset' })).toBeNull();
     const typed = new LoyaltyUserError('Punti insufficienti');
     expect(loyaltyUserMessage(typed)).toBe('Punti insufficienti');
+  });
+
+  test('una funzione punti assente non è un errore di rete: Coin resta spento', () => {
+    expect(isLoyaltySchemaMissing({
+      code: 'PGRST202',
+      message: 'Could not find the function public.loyalty_my_summary without parameters in the schema cache',
+    })).toBe(true);
+    expect(isLoyaltySchemaMissing({ code: '42883', message: 'function loyalty_my_ledger does not exist' })).toBe(true);
+    expect(isLoyaltySchemaMissing({ message: 'connection reset' })).toBe(false);
+    expect(isLoyaltySchemaMissing({ details: 'LOYALTY_DISABLED' })).toBe(false);
   });
 });

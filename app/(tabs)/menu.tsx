@@ -1,3 +1,4 @@
+import { InstallAmbrosiaButton } from '@/components/pwa/InstallAmbrosiaButton';
 import { PageTitle } from '@/components/ui/PageTitle';
 import { cleanImageUrl } from '@/lib/utils/productImage';
 import { isPizzaCategoryName } from '@/lib/utils/menuCategories';
@@ -29,6 +30,7 @@ import { useCategories } from '@/lib/hooks/useCategories';
 import { useCreateOrder } from '@/lib/hooks/useCreateOrder';
 import { OfflineIndicator } from '@/lib/hooks/useOfflineQueue';
 import { useProducts } from '@/lib/hooks/useProducts';
+import { rememberAuthReturn } from '@/lib/auth/customerLogin';
 import { useAuth } from '@/lib/stores/AuthContext';
 import { useAppSettings } from '@/lib/stores/AppSettingsContext';
 import { useCart } from '@/lib/stores/CartContext';
@@ -48,7 +50,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useViewportWidth } from '@/lib/hooks/useHydrated';
+import { useHydrated, useViewportWidth } from '@/lib/hooks/useHydrated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function isDrinkCategoryName(categoryName: string): boolean {
@@ -165,6 +167,7 @@ function DrinkSpotlightWrap({
 }
 
 export default function MenuScreen() {
+  const menuHydrated = useHydrated();
   const width = useViewportWidth();
   const viewportWidth = width;
   const effectiveWidth = Math.min(width, viewportWidth);
@@ -453,8 +456,14 @@ export default function MenuScreen() {
     }
 
     setShowContinueWithoutDrinks(false);
-    // Ordinare richiede un utente loggato (niente ordini da ospite)
-    router.push(isAuthenticated ? '/modal' : '/login');
+    // Ordinare richiede un utente loggato (niente ordini da ospite).
+    // Il carrello resta in localStorage; al ritorno dal login si riapre /modal.
+    if (!isAuthenticated) {
+      rememberAuthReturn('/modal');
+      router.push('/login');
+      return;
+    }
+    router.push('/modal');
   };
 
   const continueWithoutDrinks = () => {
@@ -474,10 +483,11 @@ export default function MenuScreen() {
   };
 
   // Initial loading state
-  if (categoriesLoading) {
+  if ((Platform.OS === 'web' && !menuHydrated) || categoriesLoading) {
     return (
       <View className="flex-1 bg-[#f9ecdd]" style={{ paddingTop: insets.top }}>
         <PageTitle page="menu" />
+        <InstallAmbrosiaButton />
         <SkeletonMenuScreen numColumns={effectiveProductColumns} isMobile={isMobile} />
       </View>
     );
@@ -632,6 +642,8 @@ export default function MenuScreen() {
           </View>
         </View>
       </View>
+
+      <InstallAmbrosiaButton />
 
       {/* Main Content Area - Split Layout */}
       <View className="flex-1 flex-row">

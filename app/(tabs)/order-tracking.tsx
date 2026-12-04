@@ -1,5 +1,5 @@
 import { PageTitle } from '@/components/ui/PageTitle';
-import { useHydratedSearchParams } from '@/lib/hooks/useHydrated';
+import { useHydrated, useHydratedSearchParams } from '@/lib/hooks/useHydrated';
 import { FontAwesome } from '@expo/vector-icons';
 import { supabase } from '@/lib/api/supabase';
 import { useCustomerOrderAlert } from '@/lib/hooks/useCustomerOrderAlert';
@@ -29,6 +29,7 @@ export default function OrderTrackingScreen() {
     orderType?: string;
     orderId?: string;
   }>();
+  const hydrated = useHydrated();
   const orderIdParam = typeof orderId === 'string' ? orderId : undefined;
   const { data: orderData, isLoading: isOrderLoading, isError, isFetching, refetch } = useOrder(orderIdParam ?? '');
   const { playStatusAlert } = useCustomerOrderAlert();
@@ -39,14 +40,15 @@ export default function OrderTrackingScreen() {
     message: string;
   } | null>(null);
 
-  const showSkeleton = Boolean(orderIdParam) && isOrderLoading && !orderData;
+  // Prima dell'idratazione la query string non c'è ancora: niente flash di "Scegli un ordine".
+  const showSkeleton = !hydrated || (Boolean(orderIdParam) && isOrderLoading && !orderData);
 
   const orderType = normalizeOrderType(orderData?.order_type ?? rawOrderType);
   const orderRef = orderData
     ? getOrderDisplayCode(orderData)
     : orderIdParam
       ? getOrderDisplayCode({ id: orderIdParam, display_code: null })
-      : 'Margherita #1';
+      : 'Ordine';
   const trackedStatus = orderData?.status ?? null;
   const trackedDeclinePreset = orderData?.decline_reason_preset ?? null;
   const trackedDeclineNote = orderData?.decline_reason_note ?? null;
@@ -188,13 +190,25 @@ export default function OrderTrackingScreen() {
         <View className="px-4 gap-3.5">
           {showSkeleton ? (
             <SkeletonOrderTracking />
+          ) : !orderIdParam ? (
+            <View className="bg-white rounded-2xl border border-[#e1a255]/40 p-4 gap-3">
+              <Text className="text-base font-extrabold text-gray-900">Scegli un ordine da tracciare</Text>
+              <Text className="text-sm text-gray-700">Apri un ordine dallo storico oppure usa il link che hai ricevuto.</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.replace('/(tabs)/two')}
+                className="rounded-xl bg-[#8d171e] p-3 items-center"
+              >
+                <Text className="text-white font-bold">Vai ai miei ordini</Text>
+              </Pressable>
+            </View>
           ) : (
             <>
-          {isError || !orderIdParam ? (
+          {isError ? (
             <View className="rounded-2xl border border-red-200 bg-red-50 p-4">
               <Text className="text-base font-extrabold text-red-900">Stato dell’ordine non verificabile</Text>
               <Text className="text-sm text-red-800 mt-2">Non riusciamo a confermare lo stato con la pizzeria. Non inviare un altro ordine: riprova o contatta il locale.</Text>
-              <Pressable accessibilityRole="button" disabled={isFetching || !orderIdParam} onPress={() => void refetch()} className="mt-3 rounded-xl bg-[#8d171e] p-3 items-center">
+              <Pressable accessibilityRole="button" disabled={isFetching} onPress={() => void refetch()} className="mt-3 rounded-xl bg-[#8d171e] p-3 items-center">
                 <Text className="text-white font-bold">{isFetching ? 'Verifica in corso…' : 'Riprova verifica'}</Text>
               </Pressable>
             </View>

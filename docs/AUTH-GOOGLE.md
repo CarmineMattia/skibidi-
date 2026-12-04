@@ -1,9 +1,73 @@
-# Login solo Google (Supabase OAuth)
+# Accesso cliente: Google e magic link email
 
-Dal branch `feat/google-only-login` l'app accetta solo l'accesso con Google.
-Rimossi: email+password (login e registrazione), codice OTP / magic link via email,
-modalità ospite. Il menu resta navigabile senza login; checkout e ordine richiedono
+«Continua con Google» resta. In più, su `/login`, c’è «Accedi via email»:
+`signInWithOtp` (magic link), senza campo password e senza login di prova.
+Il menu resta navigabile senza login; checkout e ordine richiedono
 un utente autenticato (`/modal` e `/one-screen-checkout` reindirizzano a `/login`).
+
+## Dove torna il cliente
+
+Google (`redirectTo`) e il magic link (`emailRedirectTo`) usano la stessa URL,
+costruita sull’origine aperta in quel momento:
+
+- percorso esatto: `{origin}/login`
+- niente query string nell’URL da allowlist (Supabase aggiunge da solo l’hash con i token)
+
+Prima del test dal telefono, in Authentication → URL Configuration del progetto
+di staging, aggiungere la riga esatta della preview, per esempio:
+
+- `https://<host-della-preview>/login`
+
+Già previsti per lo sviluppo locale, se il dev server è sulla porta 8081:
+
+- `http://localhost:8081/login`
+- `http://127.0.0.1:8081/login`
+
+Niente wildcard. Il deep link nativo resta `pizzeriaambrosia://login`.
+
+Il carrello di questo browser resta in `localStorage` (`ambrosia.cart.v1`) e
+non si cancella al login. Se il cliente era al checkout, `ambrosia.authReturn.v1`
+vale `/modal` (checkout standard, anche dal menu) oppure `/one-screen-checkout`.
+Google, nello stesso browser, riapre quel percorso. Il redirect resta
+esattamente `{origin}/login`: niente query string e niente carrello nell’hash,
+perché l’hash è dei token.
+
+Il link dell’email va aperto su questo telefono. L’app della posta spesso lo
+apre in un browser diverso da quello che ha chiesto il link: quel browser ha
+la sessione e non ha il `localStorage` del carrello. Prima di inviare il link,
+se il carrello non è vuoto, l’app chiama `stash_checkout_for_email` e scrive
+carrello e percorso su `public.checkout_auth_stash`, chiave l’email
+normalizzata, scadenza 30 minuti. Dopo la sessione, solo se l’arrivo è un
+magic link (`type=magiclink` o `type=signup`, letti prima che il client
+cancelli l’hash), l’app chiama `claim_checkout_stash`. La funzione usa l’email
+del JWT, non un’email passata dal client, cancella la riga e restituisce il
+carrello. Un altro account non lo riceve. Il ruolo `anon` non può leggere la
+tabella. La riga si consuma una volta. Se non c’è nulla da riprendere, resta
+il percorso in `localStorage` di quel browser. Un ordine WhatsApp già
+memorizzato (`ambrosia.whatsappOrderReturn.v1`) ha la precedenza e torna a
+`/ordine-whatsapp`.
+
+La migration `supabase/migrations/20261204161000_checkout_auth_stash.sql` è nel
+repo e non è stata applicata. Va eseguita a mano sul database di staging,
+prima della prova dal telefono, e non su produzione. Dopo l’esecuzione, sul
+SQL editor di staging: `NOTIFY pgrst, 'reload schema';`. Chiunque conosca
+l’email può sovrascrivere la riga ancora non consumata; non può leggerla. Il
+client del cliente riscrive la propria riga subito prima di inviare il link.
+
+Rollback, solo se quella migration è stata applicata:
+
+```sql
+DROP FUNCTION IF EXISTS public.claim_checkout_stash();
+DROP FUNCTION IF EXISTS public.stash_checkout_for_email(text, jsonb, text);
+DROP FUNCTION IF EXISTS public.checkout_stash_cart_ok(jsonb);
+DROP TABLE IF EXISTS public.checkout_auth_stash;
+```
+
+Questa PR non cambia le impostazioni Auth. Sul progetto di staging, perché il
+link parta, il provider Email va lasciato in grado di inviare il magic link e
+la redirect URL della preview va aggiunta a mano. Non accendere
+`EXPO_PUBLIC_ENABLE_ADMIN_PASSWORD_LOGIN`: il form password resta solo per
+`/login?admin=1` e solo se quel flag è già true.
 
 ## Configurazione da fare (non ancora fatta)
 

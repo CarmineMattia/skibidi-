@@ -16,6 +16,14 @@ import { getCartItemUnitPrice, useCart } from '@/lib/stores/CartContext';
 import { useTenant } from '@/lib/stores/TenantContext';
 import { finalizeDeliveryAddress, isAddressInDeliveryZone } from '@/lib/utils/deliveryZone';
 import { isOpenAt, getNextOpening } from '@/lib/utils/businessHours';
+import {
+  assessPickup,
+  customerHoursNotice,
+  isHoursAvailabilityCopy,
+  isOrderHoursError,
+  listPickupSlots,
+} from '@/lib/checkout/adminHours';
+import { rememberAuthReturn } from '@/lib/auth/customerLogin';
 import { buildCapacityUnitsToken, sumCartPizzaCapacity } from '@/lib/utils/pizzaCapacity';
 import { loyaltyUserMessage } from '@/lib/loyalty/errors';
 import { canRequestPoints, clampPointsRequest, displayedCheckoutTotal, maxRedeemablePoints } from '@/lib/loyalty/points';
@@ -207,6 +215,7 @@ export default function CheckoutScreen() {
     businessHours,
     shiftDoughBallsTotal,
     shiftStartedAt,
+    refreshOrderSettings,
   } = useAppSettings();
   const { companyId } = useTenant();
   const { addToQueue, isOnline } = useOfflineQueue();
@@ -221,6 +230,10 @@ export default function CheckoutScreen() {
   const [orderType, setOrderType] = useState<OrderType>('eat_in');
   const { isProcessing, start, complete } = useOrderSubmissionGuard();
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [hoursNotice, setHoursNotice] = useState<string | null>(null);
+  const refreshSettingsRef = useRef(refreshOrderSettings);
+  refreshSettingsRef.current = refreshOrderSettings;
+  const confirmLockRef = useRef(false);
   const [pointsRequested, setPointsRequested] = useState(0);
   const loyalty = useLoyaltySummary(isAuthenticated && profile?.role === 'customer');
   const [showPhonePrefixModal, setShowPhonePrefixModal] = useState(false);
@@ -511,19 +524,15 @@ export default function CheckoutScreen() {
       ).toISOString(),
     [activeOrderWindowMinutes]
   );
-  const availableTimeSlots = useMemo(() => {
-    const schedulingBase = new Date(schedulingBaseIso);
-    const slots: Array<{ iso: string; label: string; key: string }> = [];
-    for (let index = 0; index < 18; index += 1) {
-      const slot = new Date(schedulingBase.getTime() + index * activeOrderWindowMinutes * 60_000);
-      slots.push({
-        iso: slot.toISOString(),
-        label: formatLocalHourMinute(slot),
-        key: formatSlotKey(slot),
-      });
-    }
-    return slots;
-  }, [activeOrderWindowMinutes, schedulingBaseIso]);
+  const availableTimeSlots = useMemo(
+    () => listPickupSlots(new Date(schedulingBaseIso), activeOrderWindowMinutes, businessHours),
+    [activeOrderWindowMinutes, businessHours, schedulingBaseIso]
+  );
+
+  useEffect(() => {
+    if (step !== 'time') return;
+    void refreshSettingsRef.current().catch(() => undefined);
+  }, [step]);
 
   useEffect(() => {
     if (availableTimeSlots.length === 0) return;
@@ -586,40 +595,15 @@ export default function CheckoutScreen() {
         }
         return;
       }
-      if (isClosedByBusinessHours) {
-        if (nextBusinessOpening && selectedDate.getTime() >= nextBusinessOpening.getTime()) {
-          if (!isCancelled) {
-            setIsCheckingAvailability(false);
-            setAvailabilityError(null);
-          }
-        } else if (nextBusinessOpening) {
-          if (fulfillmentMode === 'asap') {
-            const fallbackSlot = availableTimeSlots.find(
-              (slot) => new Date(slot.iso).getTime() >= nextBusinessOpening.getTime()
-            );
-            if (fallbackSlot && fallbackSlot.iso !== selectedFulfillmentIso) {
-              setAsapFulfillmentTimeIso(fallbackSlot.iso);
-              if (!isCancelled) {
-                setIsCheckingAvailability(false);
-                setAvailabilityError(null);
-              }
-              return;
-            }
-          }
-          if (!isCancelled) {
-            setIsCheckingAvailability(false);
-            setAvailabilityError(
-              `${i18n.unavailableOutsideWorkingHours} ${i18n.queueAtNextOpeningPrompt} ${formatLocalHourMinute(nextBusinessOpening)}.`
-            );
-          }
-          return;
-        } else {
-          if (!isCancelled) {
-            setIsCheckingAvailability(false);
-            setAvailabilityError(i18n.unavailableOutsideWorkingHours);
-          }
-          return;
+      if (!isOpenAt(selectedDate, businessHours)) {
+        const opening = nextBusinessOpening
+          ? ` ${i18n.queueAtNextOpeningPrompt} ${formatLocalHourMinute(nextBusinessOpening)}.`
+          : '';
+        if (!isCancelled) {
+          setIsCheckingAvailability(false);
+          setAvailabilityError(i18n.unavailableOutsideWorkingHours + opening);
         }
+        return;
       }
       if (isRestaurantTemporarilyClosed) {
         if (!isCancelled) {
@@ -763,6 +747,7 @@ export default function CheckoutScreen() {
     fulfillmentMode,
     availableTimeSlots,
     disabledTimeSlots,
+    businessHours,
     isClosedByBusinessHours,
     nextBusinessOpeningTimestamp,
     isRestaurantTemporarilyClosed,
@@ -796,9 +781,11 @@ export default function CheckoutScreen() {
     }
   }, [isAuthenticated, profile]);
 
-  // Ordinare richiede un utente loggato: senza sessione si va al login
+  // Ordinare richiede un utente loggato: senza sessione si va al login.
+  // Il carrello resta; al ritorno da Google o dal magic link si riapre questo checkout.
   useEffect(() => {
     if (!isAuthLoading && !isAuthenticated) {
+      rememberAuthReturn('/modal');
       router.replace('/login');
     }
   }, [isAuthLoading, isAuthenticated, router]);
@@ -918,49 +905,79 @@ export default function CheckoutScreen() {
     else router.replace('/(tabs)/menu');
   };
 
-  const handlePayment = async () => {
-    if (items.length === 0) return;
-    if (
-      isClosedByBusinessHours &&
-      nextBusinessOpening &&
-      new Date(selectedFulfillmentIso).getTime() < nextBusinessOpening.getTime()
-    ) {
-      Alert.alert(
-        i18n.unavailableRestaurantClosed,
-        `${i18n.queueAtNextOpeningPrompt} ${formatLocalHourMinute(nextBusinessOpening)}?`,
-        [
-          { text: i18n.back, style: 'cancel' },
-          {
-            text: i18n.queueAtNextOpeningAction,
-            onPress: () => {
-              setFulfillmentMode('scheduled');
-              setSelectedFulfillmentTimeIso(nextBusinessOpening.toISOString());
-            },
-          },
-        ]
-      );
-      return;
-    }
-    if (availabilityError) {
-      Alert.alert(i18n.missingFields, availabilityError, [{ text: 'OK' }]);
-      return;
-    }
-    const isLongAvailabilityCheck =
-      isCheckingAvailability &&
-      availabilityCheckStartedAtRef.current !== null &&
-      Date.now() - availabilityCheckStartedAtRef.current > 6000;
-    if (isCheckingAvailability && !isLongAvailabilityCheck) {
-      Alert.alert(i18n.missingFields, i18n.checkingAvailability, [{ text: 'OK' }]);
-      return;
-    }
+  const showHoursRejection = (reason: string) => {
+    const message = customerHoursNotice(reason, language === 'en' ? 'en' : 'it');
+    setAvailabilityError(message);
+    setHoursNotice(message);
+    setSubmissionError(message);
+    setStep('time');
+  };
 
+  const handlePayment = async () => {
+    if (items.length === 0 || confirmLockRef.current) return;
     if (orderType === 'delivery' && !isAddressInDeliveryZone(fullDeliveryAddress)) {
       Alert.alert(i18n.deliveryTitle, i18n.deliveryZoneError, [{ text: 'OK' }]);
+      setSubmissionError(i18n.deliveryZoneError);
       return;
     }
 
-    if (!start()) return;
-    setSubmissionError(null);
+    confirmLockRef.current = true;
+    try {
+      const checkoutLanguage = language === 'en' ? 'en' : 'it';
+      let liveAccepting = acceptingOrders;
+      let livePausedUntil = ordersPausedUntil;
+      let liveHours = businessHours;
+      let liveDisabled = disabledTimeSlots;
+      try {
+        const live = await refreshOrderSettings();
+        liveAccepting = live.acceptingOrders;
+        livePausedUntil = live.ordersPausedUntil;
+        liveHours = live.businessHours;
+        liveDisabled = live.disabledTimeSlots;
+      } catch {
+        if (isOnline) {
+          const message = checkoutLanguage === 'en'
+            ? 'Could not refresh the shop hours. Your cart is still here. Please try again.'
+            : 'Impossibile aggiornare gli orari del negozio. Il carrello è ancora qui. Riprova.';
+          setAvailabilityError(message);
+          setHoursNotice(message);
+          setSubmissionError(message);
+          setStep('time');
+          return;
+        }
+      }
+
+      const decision = assessPickup({
+        now: new Date(),
+        requested: new Date(selectedFulfillmentIso),
+        acceptingOrders: liveAccepting,
+        ordersPausedUntil: livePausedUntil,
+        businessHours: liveHours,
+        disabledTimeSlots: liveDisabled,
+        language: checkoutLanguage,
+      });
+      if (!decision.ok) {
+        showHoursRejection(decision.message);
+        return;
+      }
+
+      if (availabilityError && !isHoursAvailabilityCopy(availabilityError)) {
+        Alert.alert(i18n.missingFields, availabilityError, [{ text: 'OK' }]);
+        setSubmissionError(availabilityError);
+        return;
+      }
+      const isLongAvailabilityCheck =
+        isCheckingAvailability &&
+        availabilityCheckStartedAtRef.current !== null &&
+        Date.now() - availabilityCheckStartedAtRef.current > 6000;
+      if (isCheckingAvailability && !isLongAvailabilityCheck) {
+        Alert.alert(i18n.missingFields, i18n.checkingAvailability, [{ text: 'OK' }]);
+        return;
+      }
+
+      if (!start()) return;
+      setSubmissionError(null);
+      setHoursNotice(null);
     const fulfillmentToken = buildSchedulingToken(selectedFulfillmentIso);
     const capacityToken = buildCapacityUnitsToken(cartPizzaUnits);
     const fulfillmentLabel =
@@ -1023,6 +1040,14 @@ export default function CheckoutScreen() {
         `/order-tracking?orderType=${encodeURIComponent(orderType)}&orderId=${encodeURIComponent(result.orderId)}`
       );
     } catch (error) {
+      if (isOrderHoursError(error) && error.keepCart) {
+        showHoursRejection(error.message);
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1);
+        try { await refreshOrderSettings(); } catch { /* il motivo del server resta visibile */ }
+        await complete(false);
+        return;
+      }
       await complete(false);
       // Il token Turnstile è monouso: dopo un invio fallito ne serve uno nuovo.
       setTurnstileToken(null);
@@ -1051,6 +1076,9 @@ export default function CheckoutScreen() {
         i18n.cannotCreateOrder,
         [{ text: 'OK' }]
       );
+    }
+    } finally {
+      confirmLockRef.current = false;
     }
   };
 
@@ -1168,6 +1196,7 @@ export default function CheckoutScreen() {
           onPress={() => {
             const firstAvailableSlot = availableTimeSlots.find((slot) => !disabledTimeSlots.includes(slot.key));
             setFulfillmentMode('asap');
+            setHoursNotice(null);
             if (firstAvailableSlot) setAsapFulfillmentTimeIso(firstAvailableSlot.iso);
           }}
         >
@@ -1177,9 +1206,11 @@ export default function CheckoutScreen() {
           <View className="flex-1">
             <Text className="text-lg font-extrabold text-gray-900">{i18n.asapLabel}</Text>
             <Text className="text-sm leading-5 text-gray-600 mt-1">{i18n.asapTimeHint}</Text>
-            <Text className="text-sm font-bold text-[#8d171e] mt-2">
-              {formatLocalHourMinute(new Date(asapFulfillmentTimeIso || selectedFulfillmentIso))}
-            </Text>
+            {availableTimeSlots.length > 0 && (
+              <Text className="text-sm font-bold text-[#8d171e] mt-2">
+                {formatLocalHourMinute(new Date(asapFulfillmentTimeIso || availableTimeSlots[0].iso))}
+              </Text>
+            )}
           </View>
           {fulfillmentMode === 'asap' && <FontAwesome name="check-circle" size={24} color="#8d171e" />}
         </Pressable>
@@ -1205,6 +1236,7 @@ export default function CheckoutScreen() {
                 onPress={() => {
                   setFulfillmentMode('scheduled');
                   setSelectedFulfillmentTimeIso(slot.iso);
+                  setHoursNotice(null);
                 }}
               >
                 <Text className={`text-base font-bold ${isSelected ? 'text-white' : 'text-gray-900'}`}>
@@ -1222,10 +1254,10 @@ export default function CheckoutScreen() {
           className="mt-4"
         />
 
-        {(isRestaurantTemporarilyClosed || availabilityError) && (
-          <View className="bg-red-50 border border-red-200 rounded-xl p-4 mt-4">
+        {(hoursNotice || isRestaurantTemporarilyClosed || availabilityError) && (
+          <View accessibilityRole="alert" className="bg-red-50 border border-red-200 rounded-xl p-4 mt-4">
             <Text className="text-sm leading-5 text-red-700">
-              {availabilityError || i18n.unavailableRestaurantClosed}
+              {hoursNotice || availabilityError || i18n.unavailableRestaurantClosed}
             </Text>
           </View>
         )}
@@ -1735,12 +1767,20 @@ export default function CheckoutScreen() {
           onClose={() => setShowFulfillmentPicker(false)}
           onConfirm={(hour, minute) => {
             const requestedKey = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-            const candidate = availableTimeSlots.find((slot) => slot.key === requestedKey) ?? availableTimeSlots[0];
-            if (candidate) {
-              setFulfillmentMode('scheduled');
-              setSelectedFulfillmentTimeIso(candidate.iso);
-            }
+            const candidate = availableTimeSlots.find((slot) => slot.key === requestedKey && !disabledTimeSlots.includes(slot.key));
             setShowFulfillmentPicker(false);
+            if (!candidate) {
+              const outside = !availableTimeSlots.some((slot) => slot.key === requestedKey);
+              const reason = outside ? i18n.unavailableOutsideWorkingHours : i18n.unavailableSlotDisabled;
+              const message = customerHoursNotice(reason, language === 'en' ? 'en' : 'it');
+              setHoursNotice(message);
+              setAvailabilityError(message);
+              Alert.alert(i18n.timeTitle, reason, [{ text: 'OK' }]);
+              return;
+            }
+            setHoursNotice(null);
+            setFulfillmentMode('scheduled');
+            setSelectedFulfillmentTimeIso(candidate.iso);
           }}
         />
 

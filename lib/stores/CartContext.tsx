@@ -40,7 +40,7 @@ interface CartContextType {
 }
 
 const CartContext = createContext<CartContextType | null>(null);
-const CART_STORAGE_KEY = 'ambrosia.cart.v1';
+export const CART_STORAGE_KEY = 'ambrosia.cart.v1';
 
 function loadInitialCart(): CartItem[] {
   const saved = readJsonStorage<CartItem[]>(CART_STORAGE_KEY, 'local');
