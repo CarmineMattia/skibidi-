@@ -96,8 +96,8 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = 'public';
 CREATE OR REPLACE FUNCTION add_to_fiscal_retry_queue(
     p_order_id UUID,
     p_provider VARCHAR DEFAULT 'mock',
-    p_error_message TEXT,
-    p_error_code VARCHAR
+    p_error_message TEXT DEFAULT NULL,
+    p_error_code VARCHAR DEFAULT NULL
 ) RETURNS UUID AS $$
 DECLARE
     v_id UUID;

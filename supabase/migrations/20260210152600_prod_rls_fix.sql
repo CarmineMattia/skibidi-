@@ -8,10 +8,10 @@
 -- SECTION 1: Fix Function Security (search_path)
 -- ============================================
 
--- Drop and recreate with secure search_path
-DROP FUNCTION IF EXISTS update_updated_at_column();
+-- Replace in place. DROP would fail on a fresh database because
+-- update_updated_at_column() and handle_new_user() already have triggers.
+-- CREATE OR REPLACE keeps those triggers and updates the function body.
 DROP FUNCTION IF EXISTS is_admin(UUID);
-DROP FUNCTION IF EXISTS handle_new_user();
 
 -- Secure function for updated_at with proper search_path
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -61,6 +61,22 @@ DROP POLICY IF EXISTS public_write_order_items ON order_items;
 -- ============================================
 -- SECTION 3: Create Secure, Production-Ready RLS Policies
 -- ============================================
+
+-- supabase-schema.sql already creates "Users can view own orders".
+-- Drop the names this file creates so a fresh project can apply the chain.
+DROP POLICY IF EXISTS "Anyone can view categories" ON categories;
+DROP POLICY IF EXISTS "Admins can insert categories" ON categories;
+DROP POLICY IF EXISTS "Admins can update categories" ON categories;
+DROP POLICY IF EXISTS "Admins can delete categories" ON categories;
+DROP POLICY IF EXISTS "Anyone can view products" ON products;
+DROP POLICY IF EXISTS "Admins can insert products" ON products;
+DROP POLICY IF EXISTS "Admins can update products" ON products;
+DROP POLICY IF EXISTS "Admins can delete products" ON products;
+DROP POLICY IF EXISTS "Users can view own orders" ON orders;
+DROP POLICY IF EXISTS "Anyone can create orders" ON orders;
+DROP POLICY IF EXISTS "Users can update own orders" ON orders;
+DROP POLICY IF EXISTS "Users can view order items" ON order_items;
+DROP POLICY IF EXISTS "Anyone can create order items" ON order_items;
 
 -- CATEGORIES: Read access for all, admin-only write
 CREATE POLICY "Anyone can view categories" ON categories

@@ -2,6 +2,8 @@
  * Antiabuso lato client: messaggi per gli errori del server e flag Turnstile.
  * I controlli veri stanno nel DB (migration 20261013140000_order_antiabuse.sql).
  */
+import { isStagingDeployment } from '@/lib/config/runtimeEnv';
+
 export type AntiabuseCode =
   | 'ANTIABUSE_LOGIN_REQUIRED'
   | 'ANTIABUSE_ACCOUNT_BLOCKED'
@@ -40,17 +42,22 @@ export function getAntiabuseMessage(message: string | null | undefined, language
   return (language === 'en' ? MESSAGES_EN : MESSAGES_IT)[code];
 }
 
-/** Turnstile attivo solo se Carmine configura la site key pubblica (nessun default). */
+/** Turnstile attivo solo se Carmine configura la site key pubblica (nessun default). Su staging resta spento. */
 // Accesso statico: Expo inlinea solo `process.env.EXPO_PUBLIC_*` scritto per intero.
 export function getTurnstileSiteKey(
-  raw: string | undefined = process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY
+  raw: string | undefined = process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY,
+  staging: boolean = isStagingDeployment()
 ): string | null {
+  if (staging) return null;
   const key = raw?.trim();
   return key ? key : null;
 }
 
-export function isTurnstileEnabled(raw: string | undefined = process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY): boolean {
-  return getTurnstileSiteKey(raw) !== null;
+export function isTurnstileEnabled(
+  raw: string | undefined = process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY,
+  staging: boolean = isStagingDeployment()
+): boolean {
+  return getTurnstileSiteKey(raw, staging) !== null;
 }
 
 /** Azione Turnstile del checkout: l'edge function rifiuta token emessi per altre azioni. */

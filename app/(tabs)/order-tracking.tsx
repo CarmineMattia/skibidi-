@@ -1,4 +1,6 @@
+import { externalLinkProps } from '@/components/features/landing/linkProps';
 import { PageTitle } from '@/components/ui/PageTitle';
+import { supportContactLinks } from '@/lib/config/supportContact';
 import { useHydrated, useHydratedSearchParams } from '@/lib/hooks/useHydrated';
 import { FontAwesome } from '@expo/vector-icons';
 import { supabase } from '@/lib/api/supabase';
@@ -64,6 +66,7 @@ export default function OrderTrackingScreen() {
   const trackingSteps = getTrackingSteps(orderType, trackedStatus);
   const statusBadge = getTrackingBadge(orderType, trackedStatus);
   const summaryText = getTrackingSummary(orderRef, orderType, trackedStatus);
+  const contacts = supportContactLinks(orderRef);
   const pointsStatus = orderData
     ? pointsTrackingStatus({
         pointsRequested: orderData.points_requested,
@@ -365,14 +368,26 @@ export default function OrderTrackingScreen() {
               <Text className="text-xl font-extrabold text-gray-900">{supportTitle}</Text>
               <Text className="text-sm text-gray-600">{supportDescription}</Text>
               <View className="flex-row gap-2">
-                <Pressable className="flex-1 h-11 rounded-xl bg-[#8d171e] items-center justify-center active:opacity-90 flex-row gap-1.5">
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel="Chiama la pizzeria"
+                  className="flex-1 h-11 rounded-xl bg-[#8d171e] items-center justify-center active:opacity-90 flex-row gap-1.5"
+                  {...externalLinkProps(contacts.phoneHref)}
+                >
                   <FontAwesome name="phone" size={13} color="#ffffff" />
                   <Text className="text-white font-bold">Chiama</Text>
                 </Pressable>
-                <Pressable className="flex-1 h-11 rounded-xl bg-[#f3dabb] items-center justify-center active:opacity-90 flex-row gap-1.5">
-                  <FontAwesome name="comment" size={13} color="#8d171e" />
-                  <Text className="text-[#8d171e] font-bold">Chat</Text>
-                </Pressable>
+                {contacts.whatsappHref ? (
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel="WhatsApp"
+                    className="flex-1 h-11 rounded-xl bg-[#f3dabb] items-center justify-center active:opacity-90 flex-row gap-1.5"
+                    {...externalLinkProps(contacts.whatsappHref)}
+                  >
+                    <FontAwesome name="whatsapp" size={13} color="#8d171e" />
+                    <Text className="text-[#8d171e] font-bold">WhatsApp</Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           ) : (

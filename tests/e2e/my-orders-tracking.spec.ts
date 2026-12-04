@@ -79,6 +79,21 @@ test.describe('my orders and tracking entry points', () => {
     await expect(page.getByRole('button', { name: 'Riprova' })).toBeVisible();
   });
 
+  test('delivery tracking: Chiama and WhatsApp are links', async ({ page }) => {
+    await page.route('**/rest/v1/rpc/get_order_tracking', async (route) => {
+      return route.fulfill({
+        json: { ...row, order_type: 'delivery', display_code: 'FAKE #1', status: 'accepted' },
+      });
+    });
+    await page.goto(`/order-tracking?orderId=${orderId}&orderType=delivery`);
+    const call = page.getByRole('link', { name: 'Chiama la pizzeria' });
+    await expect(call).toBeVisible({ timeout: 15000 });
+    await expect(call).toHaveAttribute('href', 'tel:+3905221717681');
+    const wa = page.getByRole('link', { name: 'WhatsApp' });
+    await expect(wa).toHaveAttribute('href', /^https:\/\/wa\.me\/3905221717681\?text=/);
+    await expect(page.getByText('Chat', { exact: true })).toHaveCount(0);
+  });
+
   test('logged-in admin: a pending order keeps the new-order badge', async ({ page }) => {
     await mockLoggedInAdmin(page);
     await page.goto('/two');

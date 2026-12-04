@@ -7,15 +7,17 @@ import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+import { readRuntimeEnv } from '@/lib/config/runtimeEnv';
 import type { Database } from '@/types/database.types.generated';
 
-// TODO: Sostituire con le vostre credenziali Supabase
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+// Anon key, oppure publishable key se l'anon è vuota. Mai la service role.
+const runtime = readRuntimeEnv();
+const SUPABASE_URL = runtime.supabaseUrl;
+const SUPABASE_ANON_KEY = runtime.supabaseKey;
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   console.warn(
-    '⚠️  Supabase credentials not found. Please set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in your .env file'
+    '⚠️  Supabase credentials not found. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY (or EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY).'
   );
 }
 

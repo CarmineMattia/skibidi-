@@ -4,10 +4,12 @@ import { useFonts } from 'expo-font';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import 'react-native-reanimated';
 
+import { StagingBanner } from '@/components/StagingBanner';
 import { useColorScheme } from '@/components/useColorScheme';
+import { readRuntimeEnv } from '@/lib/config/runtimeEnv';
 import { QueryProvider } from '@/lib/api/QueryProvider';
 import { CartProvider } from '@/lib/stores/CartContext';
 import { AppSettingsProvider } from '@/lib/stores/AppSettingsContext';
@@ -64,6 +66,18 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
+  const runtime = readRuntimeEnv();
+
+  if (runtime.stagingPointsAtProduction) {
+    return (
+      <View className="flex-1 items-center justify-center bg-amber-50 p-8">
+        <Text className="text-center text-xl font-black text-amber-950">Staging puntato alla produzione</Text>
+        <Text className="mt-3 text-center text-base text-amber-900">
+          EXPO_PUBLIC_APP_ENV è staging, ma l’URL o la chiave sono del progetto di produzione. L’app non parte. Cambia le variabili dell’ambiente Preview, non quelle di Production.
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <QueryProvider>
@@ -76,6 +90,7 @@ function RootLayoutNav() {
                 <OrderNotificationProvider>
                   <CartProvider>
                     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+                      <View className="flex-1">
                       <AuthGuard>
                         <Stack
                           screenOptions={{
@@ -112,6 +127,8 @@ function RootLayoutNav() {
                           <Stack.Screen name="offers" options={{ headerShown: false }} />
                         </Stack>
                       </AuthGuard>
+                      <StagingBanner />
+                      </View>
                     </ThemeProvider>
                   </CartProvider>
                 </OrderNotificationProvider>
