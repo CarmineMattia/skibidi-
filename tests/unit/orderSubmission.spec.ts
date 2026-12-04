@@ -17,6 +17,7 @@ vi.mock('@/lib/utils/storage', () => ({
 }));
 
 import { useCreateOrder } from '../../lib/hooks/useCreateOrder';
+import { isOrderHoursError } from '../../lib/checkout/adminHours';
 let submission: ReturnType<typeof useCreateOrder>;
 function Probe() { submission = useCreateOrder(); return null; }
 async function mount() {
@@ -107,6 +108,23 @@ describe('server-confirmed order submission', () => {
       await submission.mutateAsync({ ...input, items: [{ ...input.items[0], notes: 'ciao\nTaglia: Mezzo metro\n+ Burrata', modifiers: ['Taglia: Normale'] }] });
     });
     expect(mocks.rpc.mock.calls[0][1].p_items[0].notes).toBe('[P] Diavola\nTaglia: Normale\nNota: ciao Taglia: Mezzo metro + Burrata');
+    await act(async () => root.unmount());
+  });
+
+  it('surfaces the server hours reason and does not report success', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: {
+      message: 'ORDER_HOURS_PAUSED',
+      details: 'Ordini in pausa fino alle 19:45.',
+    } });
+    const root = await mount();
+    let caught: unknown;
+    await act(async () => {
+      await submission.mutateAsync({ ...input, fulfillmentAt: '2026-12-04T19:20:00+01:00' }).catch((error) => { caught = error; });
+    });
+    expect(isOrderHoursError(caught)).toBe(true);
+    expect(caught).toMatchObject({ message: 'Ordini in pausa fino alle 19:45.', keepCart: true });
+    expect(mocks.rpc.mock.calls[0][1].p_order.fulfillment_at).toBe('2026-12-04T19:20:00+01:00');
+    expect(submission.isSuccess).toBe(false);
     await act(async () => root.unmount());
   });
 
