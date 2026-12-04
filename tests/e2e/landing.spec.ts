@@ -51,7 +51,7 @@ async function expectNavLabelsNotTruncated(page: Page) {
 
 test.describe('Landing Ambrosia', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/pizzeria', { waitUntil: 'domcontentloaded' });
   });
 
   test('mostra identità, servizi e contatti pubblici', async ({ page }) => {
@@ -106,7 +106,7 @@ for (const viewport of [
     test.use({ viewport, hasTouch: true });
 
     test.beforeEach(async ({ page }) => {
-      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      await page.goto('/pizzeria', { waitUntil: 'domcontentloaded' });
     });
 
     test('barra: Menu / Offerte / Chiama senza etichette troncate', async ({ page }) => {

@@ -53,7 +53,7 @@ test.describe('pizzas first', () => {
   });
 
   test('home shows "Ordina le pizze" and the pizza strip above the fold', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/pizzeria');
     const cta = page.getByRole('button', { name: 'Ordina le pizze' });
     await expect(cta).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Margherita: apri il menu' })).toBeInViewport();

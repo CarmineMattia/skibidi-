@@ -20,7 +20,7 @@ const html = (file: string) => fs.readFileSync(path.join(dist, file), 'utf8');
 const hydrationError = /#418|#423|#425|Minified React error|hydrat/i;
 
 const routes: { url: string; file: string; as?: 'customer' | 'admin' }[] = [
-  { url: '/', file: 'index.html' },
+  { url: '/pizzeria', file: 'pizzeria.html' },
   { url: '/menu', file: 'menu.html' },
   { url: '/offers', file: 'offers.html' },
   { url: '/login', file: 'login.html' },
@@ -62,4 +62,10 @@ test('/menu.html redirects to the clean URL', async ({ request }) => {
   const res = await request.get('/menu.html', { maxRedirects: 0 });
   expect([301, 308]).toContain(res.status());
   expect(res.headers()['location']).toBe('/menu');
+});
+
+test('root opens the menu directly and preserves query parameters', async ({ request }) => {
+  const res = await request.get('/?utm_source=qr', { maxRedirects: 0 });
+  expect(res.status()).toBe(307);
+  expect(res.headers()['location']).toBe('/menu?utm_source=qr');
 });

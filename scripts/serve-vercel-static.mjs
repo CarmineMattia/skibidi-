@@ -43,6 +43,11 @@ const send = (res, file, status = 200) => {
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let p = url.pathname;
+  const redirect = config.redirects?.find((rule) => rule.source === p);
+  if (redirect) {
+    res.writeHead(redirect.permanent ? 308 : 307, { location: redirect.destination + url.search, ...securityHeaders });
+    return res.end();
+  }
   if (cleanUrls && p.endsWith('.html')) {
     const target = p.replace(/(\/index)?\.html$/, '') || '/';
     res.writeHead(308, { location: target + url.search, ...securityHeaders });

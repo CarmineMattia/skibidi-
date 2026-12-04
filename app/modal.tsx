@@ -516,6 +516,7 @@ export default function CheckoutScreen() {
     const slots: Array<{ iso: string; label: string; key: string }> = [];
     for (let index = 0; index < 18; index += 1) {
       const slot = new Date(schedulingBase.getTime() + index * activeOrderWindowMinutes * 60_000);
+      if (!isOpenAt(slot, businessHours)) continue;
       slots.push({
         iso: slot.toISOString(),
         label: formatLocalHourMinute(slot),
@@ -523,7 +524,7 @@ export default function CheckoutScreen() {
       });
     }
     return slots;
-  }, [activeOrderWindowMinutes, schedulingBaseIso]);
+  }, [activeOrderWindowMinutes, businessHours, schedulingBaseIso]);
 
   useEffect(() => {
     if (availableTimeSlots.length === 0) return;
@@ -586,40 +587,15 @@ export default function CheckoutScreen() {
         }
         return;
       }
-      if (isClosedByBusinessHours) {
-        if (nextBusinessOpening && selectedDate.getTime() >= nextBusinessOpening.getTime()) {
-          if (!isCancelled) {
-            setIsCheckingAvailability(false);
-            setAvailabilityError(null);
-          }
-        } else if (nextBusinessOpening) {
-          if (fulfillmentMode === 'asap') {
-            const fallbackSlot = availableTimeSlots.find(
-              (slot) => new Date(slot.iso).getTime() >= nextBusinessOpening.getTime()
-            );
-            if (fallbackSlot && fallbackSlot.iso !== selectedFulfillmentIso) {
-              setAsapFulfillmentTimeIso(fallbackSlot.iso);
-              if (!isCancelled) {
-                setIsCheckingAvailability(false);
-                setAvailabilityError(null);
-              }
-              return;
-            }
-          }
-          if (!isCancelled) {
-            setIsCheckingAvailability(false);
-            setAvailabilityError(
-              `${i18n.unavailableOutsideWorkingHours} ${i18n.queueAtNextOpeningPrompt} ${formatLocalHourMinute(nextBusinessOpening)}.`
-            );
-          }
-          return;
-        } else {
-          if (!isCancelled) {
-            setIsCheckingAvailability(false);
-            setAvailabilityError(i18n.unavailableOutsideWorkingHours);
-          }
-          return;
+      if (!isOpenAt(selectedDate, businessHours)) {
+        const opening = nextBusinessOpening
+          ? ` ${i18n.queueAtNextOpeningPrompt} ${formatLocalHourMinute(nextBusinessOpening)}.`
+          : '';
+        if (!isCancelled) {
+          setIsCheckingAvailability(false);
+          setAvailabilityError(i18n.unavailableOutsideWorkingHours + opening);
         }
+        return;
       }
       if (isRestaurantTemporarilyClosed) {
         if (!isCancelled) {
@@ -763,6 +739,7 @@ export default function CheckoutScreen() {
     fulfillmentMode,
     availableTimeSlots,
     disabledTimeSlots,
+    businessHours,
     isClosedByBusinessHours,
     nextBusinessOpeningTimestamp,
     isRestaurantTemporarilyClosed,
@@ -939,6 +916,10 @@ export default function CheckoutScreen() {
           },
         ]
       );
+      return;
+    }
+    if (!isOpenAt(new Date(selectedFulfillmentIso), businessHours)) {
+      Alert.alert(i18n.timeTitle, i18n.unavailableOutsideWorkingHours, [{ text: 'OK' }]);
       return;
     }
     if (availabilityError) {
@@ -1177,9 +1158,11 @@ export default function CheckoutScreen() {
           <View className="flex-1">
             <Text className="text-lg font-extrabold text-gray-900">{i18n.asapLabel}</Text>
             <Text className="text-sm leading-5 text-gray-600 mt-1">{i18n.asapTimeHint}</Text>
-            <Text className="text-sm font-bold text-[#8d171e] mt-2">
-              {formatLocalHourMinute(new Date(asapFulfillmentTimeIso || selectedFulfillmentIso))}
-            </Text>
+            {availableTimeSlots.length > 0 && (
+              <Text className="text-sm font-bold text-[#8d171e] mt-2">
+                {formatLocalHourMinute(new Date(asapFulfillmentTimeIso || availableTimeSlots[0].iso))}
+              </Text>
+            )}
           </View>
           {fulfillmentMode === 'asap' && <FontAwesome name="check-circle" size={24} color="#8d171e" />}
         </Pressable>
@@ -1735,12 +1718,14 @@ export default function CheckoutScreen() {
           onClose={() => setShowFulfillmentPicker(false)}
           onConfirm={(hour, minute) => {
             const requestedKey = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-            const candidate = availableTimeSlots.find((slot) => slot.key === requestedKey) ?? availableTimeSlots[0];
-            if (candidate) {
-              setFulfillmentMode('scheduled');
-              setSelectedFulfillmentTimeIso(candidate.iso);
-            }
+            const candidate = availableTimeSlots.find((slot) => slot.key === requestedKey && !disabledTimeSlots.includes(slot.key));
             setShowFulfillmentPicker(false);
+            if (!candidate) {
+              Alert.alert(i18n.timeTitle, i18n.unavailableSlotDisabled, [{ text: 'OK' }]);
+              return;
+            }
+            setFulfillmentMode('scheduled');
+            setSelectedFulfillmentTimeIso(candidate.iso);
           }}
         />
 
