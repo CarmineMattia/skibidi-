@@ -62,3 +62,9 @@ export function loyaltyUserError(error: unknown, fallback: string): Error {
   if (message) return new LoyaltyUserError(message);
   return new Error(fallback);
 }
+
+/** La funzione punti non c'è (migration Coin non applicata). L'app resta usabile. */
+export function isLoyaltySchemaMissing(error: unknown): boolean {
+  const text = errorText(error);
+  return /PGRST202|PGRST204|42883|could not find the function|does not exist|schema cache/i.test(text);
+}
