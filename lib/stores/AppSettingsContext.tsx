@@ -1,13 +1,13 @@
 import { supabase } from '@/lib/api/supabase';
 import type { BusinessHoursDay, BusinessHoursInterval, WeeklyBusinessHours } from '@/lib/utils/businessHours';
 import { useTenant } from '@/lib/stores/TenantContext';
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export type AppLanguage = 'it' | 'en';
 type UpdateSource = 'local' | 'remote';
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
-interface OrderCapacitySettings {
+export interface OrderCapacitySettings {
   acceptingOrders: boolean;
   ordersPausedUntil: string | null;
   maxOrdersPerWindow: number;
@@ -62,6 +62,8 @@ interface AppSettingsContextType {
   setAlertSoundsEnabled: (value: boolean) => void;
   setNewOrderSoundUrl: (url: string | null) => void;
   setOrderReadySoundUrl: (url: string | null) => void;
+  /** Rilegge companies.settings.orderCapacity. Non riscrive gli orari sul server. */
+  refreshOrderSettings: () => Promise<OrderCapacitySettings>;
 }
 
 const LANGUAGE_KEY = 'skibidi_admin_language';
@@ -657,6 +659,28 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  const refreshOrderSettings = useCallback(async (): Promise<OrderCapacitySettings> => {
+    if (!companyId) {
+      throw new Error('Ristorante non disponibile. Riprova.');
+    }
+    const { data, error } = await supabase
+      .from('companies')
+      .select('settings')
+      .eq('id', companyId)
+      .single();
+    if (error || !data) {
+      throw new Error('Impossibile aggiornare gli orari del negozio. Riprova.');
+    }
+    const rawSettings = (data.settings ?? {}) as { orderCapacity?: unknown };
+    const parsed = parseOrderSettings(rawSettings.orderCapacity);
+    setOrderSettings(parsed);
+    const storage = getStorage();
+    if (storage) {
+      storage.setItem(ORDER_SETTINGS_KEY, JSON.stringify(parsed));
+    }
+    return parsed;
+  }, [companyId]);
+
   const value = useMemo(
     () => ({
       language,
@@ -692,8 +716,9 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       setAlertSoundsEnabled,
       setNewOrderSoundUrl,
       setOrderReadySoundUrl,
+      refreshOrderSettings,
     }),
-    [language, deliveryFee, orderSettings, alertSounds]
+    [language, deliveryFee, orderSettings, alertSounds, refreshOrderSettings]
   );
 
   return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>;
